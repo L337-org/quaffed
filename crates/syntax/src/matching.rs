@@ -682,11 +682,11 @@ impl Pattern {
     /// where they stand.  A sequence that repeats an earlier binding takes that binding's length.
     /// A plain search stops a sequence whose name nothing else reads at the first place the code
     /// after it stands, when that settles the rest; over a run of statements it works out again,
-    /// from every start, what it worked out with a name bound.  A `where` gathers every way of binding
-    /// what it tests, carrying each to the end.  A place in the code, or a node, is one of as
-    /// many as the code's length however many stops it depends on, a run of code one of the
-    /// square; and a stop inside a node settles where the node stands, where that is a fixed way
-    /// from what put it there.
+    /// from every start, what it worked out with a name bound.  A `where` gathers every way of
+    /// binding what it tests, carrying each to the end.  A place in the code, or a node, is one
+    /// of as many as the code's length however many stops it depends on, a run of code one of
+    /// the square; and a stop inside a node settles where the node stands, where that is a fixed
+    /// way from what put it there.
     ///
     /// So `f(g($a..., x, $a...), h($b..., y, $b...))` is accepted, each list worked out once
     /// whatever the other took, and so is `f($a..., 0, $b...) + g($a..., x, $b...)`, whose one
@@ -2478,8 +2478,9 @@ impl<'p, 't> Matcher<'p, 't> {
     }
 
     /// Matches the fixed parts `list.wanted[segment]`, which hold no sequence, from
-    /// `place.from`, and says where they end: `None` if no way of binding the names they bind
-    /// lets all of them match there.
+    /// `place.from`, and says where they end, with `bindings` holding what they bound: `None` if
+    /// no way of binding the names they bind lets all of them match there, with `bindings`
+    /// then holding whatever was bound before they failed.
     fn fixed(
         &self,
         list: &List<'p>,
@@ -2505,7 +2506,7 @@ impl<'p, 't> Matcher<'p, 't> {
                         from: from + 1,
                         ..place
                     };
-                    return self
+                    let found = self
                         .node_ways(child, node, bindings, &list.exports[at])
                         .into_iter()
                         .find_map(|way| {
@@ -2513,8 +2514,19 @@ impl<'p, 't> Matcher<'p, 't> {
                             for (slot, bound) in way {
                                 attempt[slot] = Some(bound);
                             }
-                            self.fixed(list, at + 1..segment.end, rest, available, &mut attempt)
+                            let end = self.fixed(
+                                list,
+                                at + 1..segment.end,
+                                rest,
+                                available,
+                                &mut attempt,
+                            )?;
+                            Some((end, attempt))
                         });
+                    return found.map(|(end, attempt)| {
+                        *bindings = attempt;
+                        end
+                    });
                 }
                 (Part::Child(child), Part::Child(node)) => self.node(child, node, bindings),
                 _ => false,
@@ -4687,12 +4699,12 @@ mod trees {
             three.costly_with(&["a"]),
             Some(Costly::ThirdPlace(_))
         ));
-        let work = |n: usize| {
+        let work = |searched: &Pattern, n: usize| {
             let (built, _) = build(&format!("(D {})", vec!["x"; n].join(" ")));
             WORK.with(|work| work.set(0));
             let mut reject = |_: &[NodeId]| false;
             find_in(
-                &three,
+                searched,
                 &built,
                 true,
                 &["a"],
@@ -4703,9 +4715,12 @@ mod trees {
             );
             WORK.with(std::cell::Cell::get)
         };
-        let (small, large) = (work(128), work(256));
+        let (small, large) = (work(&three, 128), work(&three, 256));
         assert!(large > 6 * small, "{small} then {large}");
-        assert_eq!(pattern("(D $... $p... $a $p...)").costly_with(&["a"]), None);
+        let one = pattern("(D $... $p... $a $p...)");
+        assert_eq!(one.costly_with(&["a"]), None);
+        let (small, large) = (work(&one, 128), work(&one, 256));
+        assert!(large < 5 * small, "{small} then {large}");
     }
 
     /// A node asked for its ways: each is one length of `$a`, and the one `g` needs is the
