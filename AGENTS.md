@@ -11,6 +11,7 @@ It is written in Rust and licensed GPL-3.0-or-later.
 ## Status
 
 `architecture/` explains the design's intent, so that a change stays in keeping with it:
+`architecture/principles.md` the principles every decision about the language cites;
 `architecture/search.md` the command line, the search and the exit codes;
 `architecture/encoding.md` how a file's encoding is decided and its bytes read;
 `architecture/representation.md` the operation representation scripts are parsed into;
@@ -39,6 +40,7 @@ the work instead.  The shared hygiene check that CI runs fails on either.
 
 | Before changing | Read |
 |---|---|
+| what a pattern means, what a capture is, what an edit may do, or what quaff says about any of them | [architecture/principles.md](architecture/principles.md), and cite the principle that settles the decision |
 | `Cargo.toml`, `rust-toolchain.toml`, `rustfmt.toml`, anything under `crates/` structurally, or `.github/workflows/` | [architecture/workspace.md](architecture/workspace.md) |
 | adding a workspace member | the checklist in [architecture/workspace.md](architecture/workspace.md) |
 | `tools.toml`, `scripts/install-tools` or `.github/actions/install-tools`, or adding a verification tool or an apt package | [architecture/tools.md](architecture/tools.md) |
