@@ -1056,3 +1056,46 @@ fn a_repeated_keyword_may_be_met_by_any_of_its_arguments() {
     assert_eq!(matches("f(a=2, $x)", "f(a=1, a=2)\n"), ["f(a=1, a=2)"]);
     assert_eq!(matches("f(a=2)", "f(a=1, a=2)\n"), none());
 }
+
+#[test]
+fn a_dicts_entries_are_a_list_a_sequence_stands_in_and_keep_their_order() {
+    let source =
+        "d = {\"k\": 1, \"j\": 2}\nd = {\"j\": 2, \"k\": 1, \"m\": 3}\nd = {**base, \"k\": (1)}\n";
+    assert_eq!(
+        matches("{\"k\": $v, $...}", source),
+        ["{\"k\": 1, \"j\": 2}"]
+    );
+    assert_eq!(
+        matches("{$..., \"k\": $v, $...}", source),
+        ["{\"j\": 2, \"k\": 1, \"m\": 3}"]
+    );
+    // An unpacked mapping is an entry too, and a hole may stand for it.
+    assert_eq!(
+        matches("{$..., \"k\": $v}", source),
+        ["{**base, \"k\": (1)}"]
+    );
+    assert_eq!(matches("{**$m, $...}", source), ["{**base, \"k\": (1)}"]);
+    // One hole is one entry, as one hole among arguments is one argument; alone in braces it is
+    // a set's element, as Python reads `{x}`.
+    assert_eq!(matches("{$e, \"k\": $v}", source), ["{**base, \"k\": (1)}"]);
+    assert_eq!(matches("{$e}", "d = {\"a\": 1}\nd = {a}\n"), ["{a}"]);
+    // A dict's order is the language's, so its entries are not found by their keys.
+    assert_eq!(
+        matches("{\"k\": $v, \"j\": $w}", source),
+        ["{\"k\": 1, \"j\": 2}"]
+    );
+}
+
+#[test]
+fn two_sequences_together_among_a_dicts_entries_are_refused() {
+    match compile_pattern("{$a..., $b...}") {
+        Err(
+            err @ PatternError::SequencesTogether {
+                across_key: false, ..
+            },
+        ) => {
+            assert_eq!(err.offset(), Some(8));
+        }
+        other => panic!("{other:?}"),
+    }
+}

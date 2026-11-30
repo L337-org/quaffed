@@ -72,6 +72,16 @@ of them could not be kept to one definition's, and several are refused
 (`PatternError::SeveralDecorators`).  A rewrite template may be a decorator alone too, parsed the
 same way for its sites.
 
+**A dict's entry is a node of quaff's own, `DictItem`** (`src/kinds.rs`), the one kind that is
+not Ruff's: Ruff's tree holds an entry as a `DictItem` that is no node, so a dict's keys and values
+would be its children side by side and a sequence could not take whole entries.  `src/parse.rs`
+enters one round each entry's key and value, over the range `dict_item_range` gives, from the key
+or the `**` to the value with any parentheses round either, and `src/lists.rs` lists a dict's
+entries over the same ranges.  A hole standing for an entry is no entry as written, so where a
+pattern is not Python and putting `**` before a placeholder makes it Python, or moves the first
+error later, `starred_where_refused` keeps that star, and the hole is the entry.  A dict keeps its
+order in Python, so its entries are not keyed.
+
 **A keyword argument with its name written is found by its name** (`src/parse.rs` marks it
 keyed, its `Identifier` its key), since Python gives its place no meaning; `**mapping` has no name
 and keeps its place.  Python refuses a positional argument after a keyword argument, but a hole

@@ -592,7 +592,7 @@ q`; `lambda $p...: $b` matches both.
 
 **A sequence hole stands only as items of a list.**  Which places are lists is the language's.
 In Python they are a block's statements, a call's arguments, the parameters on one side of a `/`
-or a `*`, the elements of a list, tuple or set, an assignment's targets, a `del`'s targets, an
+or a `*`, the elements of a list, tuple or set, a dict's entries, an assignment's targets, a `del`'s targets, an
 import's names, a `global`'s or `nonlocal`'s names, a `with`'s items, the operands of one `and`
 or `or`, the operands of a comparison, a comprehension clause's `if` conditions, type
 parameters, and the parts of a sequence, class or alternative pattern in a `case`.  Where the
@@ -889,6 +889,14 @@ A file in one of these has structural support.
 - **A Python file Python refuses to read cannot be parsed**: a bad encoding declaration, or a
   byte its encoding does not have.  Nor, to quaff, can one in an encoding Python reads and quaff
   does not, such as GBK.  Either refuses a structural search, as above.
+
+**A dict's entries are a list**, each `key: value` or `**mapping` one entry, so a hole can stand
+for an entry and a sequence for several: `{"k": $v, $...}` matches a dict whose first entry has
+the key `"k"`, `{$..., "k": $v, $...}` one where it stands between others, and `{$e, "k": $v}`
+one of two entries ending with it.  Python keeps a dict's order, so its entries match in order
+and are not found by their keys: finding `"k"` wherever it stands takes those patterns and
+`{$..., "k": $v}`, each its own statement.  A hole alone in braces, `{$e}`, is a set of one
+element, as Python reads `{x}`.
 
 **A keyword argument with its name written is found by its name**, wherever it stands among a
 call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a

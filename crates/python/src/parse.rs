@@ -10,11 +10,13 @@ use ruff_python_ast::token::{Token, TokenKind, Tokens, parentheses_iterator};
 use ruff_python_ast::visitor::source_order::{
     SourceOrderVisitor, TraversalSignal, walk_body, walk_interpolated_string_element, walk_node,
 };
-use ruff_python_ast::{AnyNodeRef, ExprRef, InterpolatedElement, NodeKind, Stmt, StringFlags};
+use ruff_python_ast::{
+    AnyNodeRef, DictItem, Expr, ExprRef, InterpolatedElement, NodeKind, Stmt, StringFlags,
+};
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::{Ranged, TextRange, TextSize};
 
-use crate::kinds::kind_of;
+use crate::kinds::{DICT_ITEM, kind_of};
 
 /// The language every arena this adapter builds carries.
 pub const PYTHON: Language = Language::new("Python");
@@ -474,6 +476,20 @@ impl<'a> SourceOrderVisitor<'a> for Build<'_, 'a> {
             self.builder.value(content);
         }
         self.open.push(node);
+        // A dict's entry is no node of Ruff's, so each is entered here, as quaff's own kind,
+        // around its key and value.
+        if let AnyNodeRef::ExprDict(dict) = node {
+            for item in &dict.items {
+                self.builder
+                    .enter(DICT_ITEM, dict_item_range(item, node, self.tokens).into());
+                if let Some(key) = &item.key {
+                    self.visit_expr(key);
+                }
+                self.visit_expr(&item.value);
+                self.builder.leave();
+            }
+            return TraversalSignal::Skip;
+        }
         // Ruff's source-order walk visits a format spec's parts but never enters the spec
         // itself (`InterpolatedElement::visit_source_order`), so the spec would be missing
         // from the arena, its parts hung on the element.  The element's children are walked
@@ -512,6 +528,28 @@ impl<'a> SourceOrderVisitor<'a> for Build<'_, 'a> {
         walk_body(self, body);
         self.builder.end_list();
     }
+}
+
+/// The range of a dict's entry, `item` of `dict`: from its key, or the `**` before a mapping it
+/// unpacks, to its value, with any parentheses round either, so that every token of the entry
+/// lies inside it.
+pub(crate) fn dict_item_range(item: &DictItem, dict: AnyNodeRef<'_>, tokens: &Tokens) -> TextRange {
+    let widened = |expr: &Expr| {
+        parentheses_iterator(ExprRef::from(expr), Some(dict), tokens)
+            .last()
+            .unwrap_or_else(|| expr.range())
+    };
+    let value = widened(&item.value);
+    let start = match &item.key {
+        Some(key) => widened(key).start(),
+        // `**` stands straight before the mapping it unpacks, or before its parentheses.
+        None => tokens
+            .before(value.start())
+            .last()
+            .filter(|token| token.kind() == TokenKind::DoubleStar)
+            .map_or(value.start(), Ranged::start),
+    };
+    TextRange::new(start, value.end())
 }
 
 /// The arena of `root` and every node beneath it, in one walk of Ruff's tree, with the tokens

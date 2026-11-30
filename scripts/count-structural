@@ -203,6 +203,16 @@ def keywords_in_either_order(tree):
     )
 
 
+def entry_then_more(tree):
+    """`{$k: $v, $...}`: a dict literal whose first entry is a key and its value, not an
+    unpacked mapping, followed by one or more entries of either kind, in order."""
+    return sum(
+        1
+        for node in ast.walk(tree)
+        if type(node) is ast.Dict and len(node.keys) >= 2 and node.keys[0] is not None
+    )
+
+
 PATTERNS = [
     ("single and unbound holes", "isinstance($x, $_)", single_and_unbound_holes),
     ("an unbound sequence", "print($...)", unbound_sequence),
@@ -221,6 +231,7 @@ PATTERNS = [
         "open($..., errors=$r, encoding=$e)",
         keywords_in_either_order,
     ),
+    ("a dict's first entry, then more", "{$k: $v, $...}", entry_then_more),
 ]
 
 

@@ -103,6 +103,9 @@ open(p, errors='strict', mode='r', encoding='utf-8')
 open(encoding='utf-8')
 open(p, encoding='utf-8', errors='strict')
 open(p, mode='r')
+d = {'k': 1, **base}
+d = {**base, 'k': 1}
+d = {'k': 1}
 isinstance(x, int)
 isinstance(x)
 print()
@@ -165,7 +168,8 @@ fn each_pattern_is_counted_by_cpythons_tree_and_refused_files_are_left_out() {
         "pattern\t1\ta case clause, any pattern\tmatch $v:\\n    case $p:\\n        $...",
         "pattern\t2\ta keyword argument in any place\topen($..., encoding=$e)",
         "pattern\t2\ttwo keyword arguments in either order\topen($..., errors=$r, encoding=$e)",
-        "file\tLib/a.py\t1\t1\t1\t1\t1\t1\t1\t2\t2",
+        "pattern\t1\ta dict's first entry, then more\t{$k: $v, $...}",
+        "file\tLib/a.py\t1\t1\t1\t1\t1\t1\t1\t2\t2\t1",
     ] {
         assert!(
             counts.lines().any(|line| line == expected),

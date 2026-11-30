@@ -13,7 +13,9 @@ as quaff's own reading of a file's bytes, is added deliberately.
 
 - **Nodes in pre-order.**  An arena is one vector; each node holds its kind, its byte range and
   the index just past its subtree, so a walk is a scan.
-- **A kind is the parser's own name** - `StmtFunctionDef` for Python - so an adapter's kind list
+- **A kind is the parser's own name** - `StmtFunctionDef` for Python - except where an adapter
+  gives a node to what its parser holds as no node, such as Python's dict entry, `DictItem`,
+  recorded as an exception where its adapter lists it - so an adapter's kind list
   is held to its parser.  An arena carries its language, and kinds are compared only within one.
 - **A node's identity is its index**, a `NodeId`, meaningful only in that arena.  Nothing
   survives an edit and a re-parse.

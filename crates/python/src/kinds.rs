@@ -9,8 +9,8 @@ use ruff_python_ast::NodeKind;
 
 macro_rules! node_kinds {
     ($($name:ident),+ $(,)?) => {
-        /// Every kind in the grammar, in Ruff's order.
-        const ALL: &[Kind] = &[$(Kind::new(stringify!($name))),+];
+        /// Every kind in the grammar, in Ruff's order, and then quaff's own.
+        const ALL: &[Kind] = &[$(Kind::new(stringify!($name))),+, DICT_ITEM];
 
         /// The [`Kind`] of a Ruff node.
         pub(crate) const fn kind_of(kind: NodeKind) -> Kind {
@@ -40,7 +40,15 @@ node_kinds! {
     StringLiteral, BytesLiteral, Identifier,
 }
 
-/// Every kind of node in Python's grammar, as the pinned Ruff knows it, each once.
+/// A dict's entry, `key: value` or `**mapping`: quaff's own kind, the one that is not a kind of
+/// Ruff's.  Ruff's tree holds an entry as a `DictItem`, which is no node of its own, so a dict's
+/// keys and values would be its children side by side, and a sequence hole could not take whole
+/// entries.  An entry made a node makes a dict's entries a list of nodes like any other, so the
+/// engine needs no case for it: a recorded exception to a kind being the parser's own name.
+pub(crate) const DICT_ITEM: Kind = Kind::new("DictItem");
+
+/// Every kind of node in Python's grammar, as the pinned Ruff knows it, each once, and quaff's
+/// own [`DICT_ITEM`].
 #[must_use]
 pub fn all_kinds() -> &'static [Kind] {
     ALL
@@ -60,11 +68,12 @@ mod tests {
         let all = all_kinds();
         let unique: BTreeSet<_> = all.iter().collect();
         assert_eq!(unique.len(), all.len(), "a kind is listed twice");
-        // The count of the pinned Ruff's enum; an upgrade that changes it changes this line too,
-        // deliberately.
-        assert_eq!(all.len(), 94);
+        // The count of the pinned Ruff's enum, and quaff's own kind after it; an upgrade that
+        // changes the count changes this line too, deliberately.
+        assert_eq!(all.len(), 94 + 1);
         assert_eq!(all[0].name(), "ModModule");
         assert_eq!(all[93].to_string(), "Identifier");
+        assert_eq!(all[94], DICT_ITEM);
     }
 
     /// Pins the quirk the arena builder in `parse.rs` works around.  If a Ruff upgrade makes its
