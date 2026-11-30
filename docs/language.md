@@ -1532,9 +1532,11 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   `f($a..., k=$v, $b...)` is refused too: `f($..., k=$v)` finds `k` in any place.
 - **An item found by its name is met by the first of the code's items with that name**, where
   the code repeats one, which Python refuses to run.  So `f(a=2)` does not match `f(a=1, a=2)`.
-- **Two names used twice compare code as written**, so where a name holds a call, keyword
-  arguments in another order are other code: `g($x, $x)` does not match
-  `g(f(a=1, b=2), f(b=2, a=1))`, though `f(a=$p, b=$q)` matches both calls.
+- **A name used twice compares items found by their names in any order** inside what it holds, so
+  `g($x, $x)` matches `g(f(a=1, b=2), f(b=2, a=1))`.  **A sequence used twice compares its own
+  items in the order written**, so `f($s...) + g($s...)` does not match
+  `f(a=1, b=2) + g(b=2, a=1)`: comparing a sequence in any order would make some searches grow
+  with the cube of the code's length.
 - **A search may depend on at most two places at once where it can go more than one way** - where a
   sequence stops, or where a run of statements starts.  Matching patterns with names used more than
   once is, in general, a problem no algorithm solves quickly, so the pattern is refused where its

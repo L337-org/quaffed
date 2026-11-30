@@ -79,7 +79,10 @@ included.  `src/matching.rs` holds the details; its module comment is the place 
   marked list, with the tokens between them.  A pattern of several statements matches them
   standing consecutively in one list.
 - A name used twice matches only equal code: the same tokens, values and texts, nested the same
-  way, whatever kinds of node hold them.  The nesting (`Code`) keeps apart trees whose tokens read
+  way, whatever kinds of node hold them.  Inside a node, its items found by their keys are read
+  in the order of their code (`Same::in_order`), so their order takes no part; a run's own items
+  are read in the order written, a recorded exception in `principles.md`, since a run is compared
+  in constant time by its hashes in source order.  The nesting (`Code`) keeps apart trees whose tokens read
   alike once an adapter drops parentheses, such as `[a, (b, c)]` and `[a, b, c]`.
 - **What takes no part is what the adapter leaves out of the tokens**: comments, whitespace,
   layout, and whatever else the language's meaning does not depend on, such as Python's

@@ -105,9 +105,15 @@ between a string's quotes, its source with layout, a name's letters - is asked f
 hole binds the node a reader of the pattern would point at, not whatever wider syntax the parser
 wraps that place in.
 
-- *The recorded exception:* a bound string literal has two faces, its content for comparing and
+- *The recorded exceptions:* a bound string literal has two faces, its content for comparing and
   its source for rewriting, so a quoted `where` test sees what is between the quotes and a rewrite
-  writes the literal as it stood: comparing source text would tie a script to one language.
+  writes the literal as it stood: comparing source text would tie a script to one language.  And
+  a sequence used twice compares its own items in the order written, though code inside them,
+  and a single node, ignores the order of items found by their names (principle 8): runs are
+  compared in constant time by hashing them in source order, and reading one in full instead was
+  measured to make an accepted search grow with the cube of the code's length, 78,660 then
+  4,793,604 steps at four times the length.  It is withdrawn if runs can be compared in constant
+  time whatever the order of such items.
 
 **8. A pattern constrains what it spells, and nothing else.**  A pattern that does not mention
 comments, layout, redundant brackets or quote style matches whatever is there, and the same holds

@@ -1032,3 +1032,20 @@ fn a_plain_argument_after_a_keyword_argument_is_still_not_python() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_name_used_twice_ignores_keyword_order_inside_a_node_but_a_sequence_does_not() {
+    let source = "g(f(a=1, b=2), f(b=2, a=1))\ng(f(a=1, b=2), f(b=2, a=2))\n";
+    assert_eq!(
+        matches("g($x, $x)", source),
+        ["g(f(a=1, b=2), f(b=2, a=1))"]
+    );
+    // A sequence's own items are compared in the order written, a recorded exception.
+    assert_eq!(
+        matches(
+            "f($s...) + g($s...)",
+            "f(a=1, b=2) + g(b=2, a=1)\nf(a=1, b=2) + g(a=1, b=2)\n"
+        ),
+        ["f(a=1, b=2) + g(a=1, b=2)"]
+    );
+}

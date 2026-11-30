@@ -2885,7 +2885,7 @@ impl<'p, 't> Matcher<'p, 't> {
 /// a keyword, an attribute and a parameter alike, since each of those is a node of one part, or
 /// a chain of them.  The boundaries keep apart trees whose tokens read alike: `(a + b) * c` and
 /// `a + b * c`, and `[(a, b)]` and `[a, b]` once a tuple's own parentheses take no part.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 enum Code<'a> {
     Token(&'a str),
     Value(Kind, &'a str),
@@ -3058,6 +3058,8 @@ struct Same<'a, 't> {
 }
 
 impl<'a> Same<'a, '_> {
+    /// Whether two places hold the same code.  The places' own parts are read as they stand, a
+    /// run in the order written; each node inside them in the order [`Same::in_order`] gives.
     fn parts(&self, a: &[Part<'_>], b: &[Part<'_>]) -> bool {
         let (mut x, mut y) = (Vec::new(), Vec::new());
         self.code(a, &mut x);
@@ -3065,8 +3067,41 @@ impl<'a> Same<'a, '_> {
         x == y
     }
 
+    /// `node`'s parts in the order its code is compared in: as they stand, but with its items
+    /// found by their keys ([`Arena::key`]) first, ordered by their code, which starts with the
+    /// key, and the rest after them as [`taken_first`] leaves them.  An item found by its key
+    /// stands where its place means nothing, so two nodes that differ only in the order of such
+    /// items hold the same code: `f(a=1, b=2)` and `f(b=2, a=1)`.
+    ///
+    /// A run's own parts are not reordered: comparing a run in its items' order could not use
+    /// the constant-time comparison of runs ([`Matcher::equal_run`]), and reading it in full was
+    /// measured to make an accepted search grow with the cube of the code's length.  That is a
+    /// recorded exception to comparing code as code, in `architecture/principles.md`.
+    fn in_order(&self, node: NodeId) -> Vec<Part<'a>> {
+        let all = parts(self.arena, node);
+        let mut keyed: Vec<(Vec<Code<'a>>, usize)> = all
+            .iter()
+            .enumerate()
+            .filter_map(|(i, part)| match part {
+                Part::Child(child) if self.arena.key(*child).is_some() => {
+                    let mut code = Vec::new();
+                    self.code(std::slice::from_ref(part), &mut code);
+                    Some((code, i))
+                }
+                _ => None,
+            })
+            .collect();
+        if keyed.is_empty() {
+            return all;
+        }
+        keyed.sort();
+        let taken: Vec<usize> = keyed.into_iter().map(|(_, i)| i).collect();
+        taken_first(&all, &taken)
+    }
+
     /// The code of `of`, a place's parts.  The place itself is not bounded, so a node and a
-    /// run compare by what is inside them; each node within it of more than one part is.
+    /// run compare by what is inside them; each node within it of more than one part is, and
+    /// is read in the order [`Same::in_order`] gives.
     fn code(&self, of: &[Part<'_>], out: &mut Vec<Code<'a>>) {
         for part in of {
             match part {
@@ -3076,7 +3111,7 @@ impl<'a> Same<'a, '_> {
                         out.push(Code::Value(self.arena.kind(*child), value));
                         continue;
                     }
-                    let inner = parts(self.arena, *child);
+                    let inner = self.in_order(*child);
                     match inner.len() {
                         0 => out.push(Code::Text(self.arena.source(*child))),
                         1 => self.code(&inner, out),
@@ -4358,6 +4393,23 @@ mod trees {
             pattern("(c $a ; (=k a $a))").shared_with_key().is_none(),
             "a found item with no sequence binds each name one way"
         );
+    }
+
+    /// A name used twice compares a node's items found by their keys in the order of their code,
+    /// wherever they stand, but a run's own items in the order written.
+    #[test]
+    fn equal_code_ignores_the_order_of_a_nodes_found_items_but_not_a_runs() {
+        let (_, slow) = both(
+            "(c $x ; $x)",
+            "(c (g (=k a 1) ; (=k b 2)) ; (g (=k b 2) ; (=k a 1)))",
+        );
+        assert_eq!(slow.len(), 1);
+        let (fast, slow) = both(
+            "(c (f $s...) ; (h $s...))",
+            "(c (f (=k a 1) ; (=k b 2)) ; (h (=k b 2) ; (=k a 1)))",
+        );
+        assert_eq!(fast, slow);
+        assert_eq!(slow, Vec::<String>::new());
     }
 
     /// Keys are compared as code: kind, value, tokens and children, and text where there is
