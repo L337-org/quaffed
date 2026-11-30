@@ -1005,9 +1005,30 @@ fn sequences_divided_only_by_a_found_keyword_stand_together() {
 #[test]
 fn a_name_shared_with_a_found_keyword_holding_a_sequence_before_it_is_refused() {
     match compile_pattern("g([$a...], k=[$a...])") {
-        Err(err @ PatternError::SharedWithKey { .. }) => assert_eq!(err.offset(), Some(3)),
+        Err(err @ PatternError::SharedWithKey { .. }) => {
+            assert_eq!(err.offset(), Some(3));
+            assert!(
+                err.to_string().starts_with("\"$a...\" is also used"),
+                "{err}"
+            );
+        }
         other => panic!("{other:?}"),
     }
     assert!(compile_pattern("g(k=[$a...], m=[$a...])").is_ok());
     assert!(compile_pattern("g($a, k=$a)").is_ok());
+}
+
+#[test]
+fn a_plain_argument_after_a_keyword_argument_is_still_not_python() {
+    // Only a hole there is starred: written code is Python's to refuse.
+    match compile_pattern("f(a=1, x)") {
+        Err(err @ PatternError::Invalid { .. }) => {
+            assert!(
+                err.to_string()
+                    .contains("Positional argument cannot follow keyword argument"),
+                "{err}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
 }

@@ -740,9 +740,8 @@ fn taken_first<'a>(all: &[Part<'a>], taken: &[usize]) -> Vec<Part<'a>> {
         .filter(|(_, part)| matches!(part, Part::Child(_)))
         .map(|(i, _)| i)
         .collect();
-    let (Some(&first), Some(&last)) = (children.first(), children.last()) else {
-        return all.to_vec();
-    };
+    // Only children are taken, so a node with some taken has children.
+    let (first, last) = (children[0], children[children.len() - 1]);
     let mut out: Vec<Part<'a>> = taken.iter().map(|&i| all[i]).collect();
     out.extend_from_slice(&all[..first]);
     let mut previous = None;
@@ -4359,6 +4358,35 @@ mod trees {
             pattern("(c $a ; (=k a $a))").shared_with_key().is_none(),
             "a found item with no sequence binds each name one way"
         );
+    }
+
+    /// Keys are compared as code: kind, value, tokens and children, and text where there is
+    /// nothing inside.
+    #[test]
+    fn keys_are_compared_as_code() {
+        let key = |text: &str| {
+            let (arena, _) = build(text);
+            let node = arena.children(arena.root()).next().unwrap();
+            (arena, node)
+        };
+        let same = |one: &str, other: &str| {
+            let ((a, x), (b, y)) = (key(one), key(other));
+            equal_code(&a, x, &b, y)
+        };
+        assert!(same("(K a ; b)", "(K a ; b)"));
+        assert!(!same("(K a ; b)", "(J a ; b)"), "another kind");
+        assert!(!same("(K a ; b)", "(K a b)"), "a token against a child");
+        assert!(!same("(K a ; b)", "(K a ; c)"), "another child");
+        let valued = |value: &str| {
+            let mut builder = Builder::new(Language::new("toy"), "'s'").unwrap();
+            builder.enter(Kind::new("Str"), 0..3);
+            builder.value(value.to_owned());
+            builder.leave();
+            builder.finish().into_owned()
+        };
+        let (s, t) = (valued("s"), valued("t"));
+        assert!(equal_code(&s, s.root(), &valued("s"), NodeId(0)));
+        assert!(!equal_code(&s, s.root(), &t, t.root()), "another value");
     }
 
     /// The parts a match takes: found items first, and the rest less what separated them, with
