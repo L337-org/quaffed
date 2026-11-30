@@ -96,7 +96,8 @@ drops a leading byte-order mark, so the parser never sees one.
 The command line parses every source into one `Program` and runs the checker; planning
 (`crates/quaffed/src/run/plan.rs`) then refuses, exit 5 where it was written, what it has no
 behaviour for, and `plan.rs` holds that list.  Planning turns `delete` into a structural
-`replace` with an empty rewrite, so it has no behaviour of its own.  The phases, editing and exit codes are `search.md`'s.
+`replace` with an empty rewrite, so it has no behaviour of its own.  The phases, editing and
+exit codes are `search.md`'s.
 
 ## Properties
 

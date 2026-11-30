@@ -18,7 +18,7 @@ It is written in Rust and licensed GPL-3.0-or-later.
 `architecture/script.md` the script language; `architecture/syntax.md` the arena a parsed file
 becomes; `architecture/python.md` the Python adapter that builds it.  It never describes what is
 not built, and it is not a record of everything that is.  A construct that parses but is not
-built is refused with exit 5, and those pages list which.
+built is refused with exit 5 by planning, and `crates/quaffed/src/run/plan.rs` holds the list.
 
 **`docs/language.md` is the reference for users**: what `quaff` does, with examples and the
 edge cases, for what is built.  **A change to anything a user can see - the command line, the
