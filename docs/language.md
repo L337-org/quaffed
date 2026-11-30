@@ -606,6 +606,13 @@ comparison of three operands, so `$a < $b...` matches it with `$b...` as `y == z
 `x < y` too.  `x + y + z` is `(x + y) + z`, two sums of two operands each, so its operands are
 no list and `$a + $b...` is refused.
 
+**A sequence also takes what divides a list at its edge**, where a language's syntax divides one
+list's items into runs without that being an item, as Python's `/` and bare `*` divide a
+definition's parameters.  It takes such a divider between the items it takes, as it takes the
+operators there, and at either edge too, so a pattern need not spell it: `def $f($p...): $...`
+matches `def f(a, /)` and `def f(*, b)`, with the divider in what `$p...` captures, so writing it
+back keeps it.  A sequence still takes at least one item, and a hole for one node takes none.
+
 **Two sequence holes may not stand together in one list**, since nothing says how many items
 each takes: `f($a..., $b...)` is refused, exit 3, as two sequences together are in a run of
 statements.  Code between them bounds each, so `f($a..., x, $b...)` is fine, and so is
@@ -897,6 +904,11 @@ one of two entries ending with it.  Python keeps a dict's order, so its entries 
 and are not found by their keys: finding `"k"` wherever it stands takes four statements, first,
 between, last and alone: `{"k": $v, $...}`, `{$..., "k": $v, $...}`, `{$..., "k": $v}` and
 `{"k": $v}`.  A hole alone in braces, `{$e}`, is a set of one element, as Python reads `{x}`.
+
+**A `/` or a bare `*` among a definition's or a lambda's parameters divides them** without
+being a parameter, so a sequence takes one at its edge ([Holes](#holes)): `def $f($p..., b):
+$...` matches `def f(a, /, b)` and `def f(a, *, b)`, `$p...` taking `a, /` and `a, *`.  A `*`
+before a name, `*args`, is part of that parameter.
 
 **A keyword argument with its name written is found by its name**, wherever it stands among a
 call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a

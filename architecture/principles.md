@@ -79,6 +79,9 @@ Which parts of each construct may go unspelt is a fact the front end supplies (1
 - *Settled:* keyword arguments are found by their names in any order; a dict's entries keep their
   order, since Python keeps it; an item found by its name divides nothing, so two sequences with
   only such items between them stand together.
+- *Settled:* what divides a list's items into runs without being one, such as Python's `/` among
+  parameters, is taken by a sequence at its edge as well as between its items, so a sequence that
+  does not spell it still reaches the items beyond it.
 
 ## Reach
 

@@ -11,7 +11,8 @@ use ruff_python_ast::visitor::source_order::{
     SourceOrderVisitor, TraversalSignal, walk_body, walk_interpolated_string_element, walk_node,
 };
 use ruff_python_ast::{
-    AnyNodeRef, DictItem, Expr, ExprRef, InterpolatedElement, NodeKind, Stmt, StringFlags,
+    AnyNodeRef, DictItem, Expr, ExprRef, InterpolatedElement, NodeKind, Parameters, Stmt,
+    StringFlags,
 };
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::{Ranged, TextRange, TextSize};
@@ -131,6 +132,23 @@ fn trailing_comma(
         return None;
     };
     comma_after(last.end(), within, tokens)
+}
+
+/// The `/` and bare `*` among `parameters`: those that stand between its parameters rather than
+/// inside one, as `*args`'s star and an annotation's or a default's operators do.  Each divides
+/// the parameters before it from those after without being one, so a sequence hole takes it at
+/// its edge ([`Builder::divider`]).
+fn dividers<'t>(parameters: &Parameters, tokens: &'t Tokens) -> impl Iterator<Item = &'t Token> {
+    let inside: Vec<TextRange> = parameters.iter().map(|p| p.range()).collect();
+    tokens
+        .in_range(parameters.range())
+        .iter()
+        .filter(move |token| {
+            matches!(token.kind(), TokenKind::Slash | TokenKind::Star)
+                && !inside
+                    .iter()
+                    .any(|range| range.contains_range(token.range()))
+        })
 }
 
 /// Where the first comma from `offset` to the end of `within` starts.
@@ -359,6 +377,8 @@ struct Build<'text, 'a> {
     trailing_commas: Vec<TextSize>,
     /// Tokens that take in the text around them, by where each starts.
     widened: Vec<(TextSize, TextRange)>,
+    /// Where each `/` or bare `*` among a definition's or a lambda's parameters starts.
+    dividers: Vec<TextSize>,
 }
 
 impl<'a> Build<'_, 'a> {
@@ -413,6 +433,11 @@ impl<'a> Build<'_, 'a> {
                         self.tokens,
                     ));
                 }
+                return;
+            }
+            AnyNodeRef::Parameters(parameters) => {
+                self.dividers
+                    .extend(dividers(parameters, self.tokens).map(Token::start));
                 return;
             }
             AnyNodeRef::ExprGenerator(generator) => {
@@ -579,6 +604,7 @@ fn build<'text>(
         tuple_commas: Vec::new(),
         trailing_commas: Vec::new(),
         widened: Vec::new(),
+        dividers: Vec::new(),
     };
     walk_node(&mut build, root);
     let Build {
@@ -588,6 +614,7 @@ fn build<'text>(
         tuple_commas,
         trailing_commas,
         widened,
+        dividers,
         ..
     } = build;
     let layout = Layout {
@@ -600,6 +627,7 @@ fn build<'text>(
             widened.sort_unstable_by_key(|(start, _)| *start);
             widened
         },
+        dividers: sorted(dividers),
     };
     add_tokens(&mut builder, tokens, &layout);
     builder.finish()
@@ -630,6 +658,8 @@ struct Layout {
     trailing_commas: Vec<TextSize>,
     /// Tokens that take in the text around them, by where each starts.
     widened: Vec<(TextSize, TextRange)>,
+    /// Where each token that divides a list without belonging to an item starts.
+    dividers: Vec<TextSize>,
 }
 
 /// Adds to `builder` the tokens a match compares: Ruff's own, less comments, line breaks,
@@ -707,6 +737,9 @@ fn add_tokens(builder: &mut Builder<'_>, tokens: &Tokens, layout: &Layout) {
                 .map_or(token.range(), |at| layout.widened[at].1)
         };
         builder.token(range.into(), compare);
+        if layout.dividers.binary_search(&token.start()).is_ok() {
+            builder.divider();
+        }
     }
 }
 

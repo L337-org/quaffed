@@ -1842,6 +1842,45 @@ impl<'p, 't> Matcher<'p, 't> {
             .unzip()
     }
 
+    /// Whether `node` is a sequence hole.
+    fn is_sequence_hole(&self, node: NodeId) -> bool {
+        self.pattern.hole(node).is_some_and(|hole| hole.sequence)
+    }
+
+    /// Whether a sequence may stop at `part`, taking it as its last: an item of its list, or a
+    /// token that divides the list without belonging to an item ([`Arena::divides`]), which a
+    /// sequence takes at its edge as it takes one between its items.
+    fn can_stop(&self, part: Part<'_>) -> bool {
+        match part {
+            Part::Child(_) => true,
+            Part::Token(token) => self.target.divides(token),
+        }
+    }
+
+    /// Whether a sequence may take `available[from..end]`: at least one item, ending where
+    /// [`Matcher::can_stop`] allows.
+    fn may_end(&self, available: &[Part<'_>], from: usize, end: usize) -> bool {
+        self.can_stop(available[end - 1])
+            && available[from..end]
+                .iter()
+                .any(|part| matches!(part, Part::Child(_)))
+    }
+
+    /// Where a sequence starting at `from` may stop, before `end`, nearest first: at each place
+    /// [`Matcher::can_stop`] allows from its first item on, so that it takes at least one item.
+    fn stops<'a>(
+        &'a self,
+        available: &'a [Part<'t>],
+        from: usize,
+        end: usize,
+    ) -> impl Iterator<Item = usize> + Clone + 'a {
+        let first = (from..end).find(|&k| matches!(available[k], Part::Child(_)));
+        first
+            .into_iter()
+            .flat_map(move |first| first..end)
+            .filter(move |&k| self.can_stop(available[k]))
+    }
+
     fn slot(&self, hole: &Hole) -> Option<usize> {
         hole.name
             .as_deref()
@@ -2343,6 +2382,12 @@ impl<'p, 't> Matcher<'p, 't> {
                     }
                 }
             },
+            (Part::Child(child), Part::Token(other))
+                if self.target.divides(other) && self.is_sequence_hole(child) =>
+            {
+                let hole = self.pattern.hole(child).expect("a sequence hole is a hole");
+                return self.ways_sequence(within, place, available, at, hole, bindings, exports);
+            }
             _ => {}
         }
         out
@@ -2365,9 +2410,7 @@ impl<'p, 't> Matcher<'p, 't> {
     ) -> Vec<Way> {
         let next = |from: usize| Place { from, ..place };
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops: Vec<usize> = (place.from..block_end)
-            .filter(|&k| matches!(available[k], Part::Child(_)))
-            .collect();
+        let stops: Vec<usize> = self.stops(available, place.from, block_end).collect();
         let slot = self.compared_slot(hole);
         if let Some(slot) = slot
             && let Some(earlier) = bindings[slot].clone()
@@ -2562,6 +2605,12 @@ impl<'p, 't> Matcher<'p, 't> {
                     self.list(within, next, available, at + 1, bindings)
                 }
             },
+            // A sequence may start at what divides its list, and take it.
+            (Part::Child(child), Part::Token(other))
+                if self.target.divides(other) && self.is_sequence_hole(child) =>
+            {
+                self.sequence(list, within, place, available, at, bindings)
+            }
             _ => None,
         }
     }
@@ -2582,7 +2631,7 @@ impl<'p, 't> Matcher<'p, 't> {
         let hole = self.pattern.hole(child).expect("a sequence hole is a hole");
         // A run stays in one list, so `$body...` never takes in a clause or a header.
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops = (place.from..block_end).filter(|&k| matches!(available[k], Part::Child(_)));
+        let stops = self.stops(available, place.from, block_end);
         let after = |stop: usize| Place {
             from: stop + 1,
             ..place
@@ -2653,7 +2702,7 @@ impl<'p, 't> Matcher<'p, 't> {
             if start > block_end {
                 break;
             }
-            if !matches!(available[start - 1], Part::Child(_)) {
+            if !self.may_end(available, place.from, start) {
                 continue;
             }
             // The code may stand here by itself and not with what the names hold so far, which a
@@ -2855,7 +2904,7 @@ impl<'p, 't> Matcher<'p, 't> {
             .lengths
             .binary_search(&(ours.lengths[place.from] + length))
             .ok()?;
-        if end <= place.from || end > block_end || !matches!(available[end - 1], Part::Child(_)) {
+        if end <= place.from || end > block_end || !self.may_end(available, place.from, end) {
             return None;
         }
         // Within one node's parts, equal code is a common prefix of the two places' code at
@@ -3554,6 +3603,7 @@ mod tests {
             start: 0,
             end: 1,
             compare: TokenText::Fixed("open"),
+            divides: false,
         };
         assert_eq!(arena.token_text(&fixed), "open");
     }

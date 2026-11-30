@@ -25,6 +25,10 @@ parser's own types.
 - **Tokens beside the nodes**: a flat array sorted by position, each compared by its text or by a
   fixed text (`TokenText`).  Which tokens are kept is the adapter's choice, by the rule under
   *Matching*.
+- **Dividers.**  A token that divides a list's items into runs without being an item, such as
+  Python's `/` among parameters, is marked (`Builder::divider`), and a sequence takes it where it
+  stands at its edge as well as between its items (`Matcher::can_stop`), so that a pattern need
+  not spell it.  A sequence still takes at least one item.
 - **Lists among children.**  An adapter marks each block's statements as a list, and nothing
   else, so a sequence hole or a run of statements stays inside one, and a node in a list is a
   statement: editing asks that (`Arena::list`), never a kind's name.  A statement holds a block

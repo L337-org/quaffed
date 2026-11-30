@@ -7,7 +7,7 @@
 //! that stay in one block.
 
 use quaffed_python::{PatternError, compile_pattern, parse_module};
-use quaffed_syntax::find;
+use quaffed_syntax::{find, find_captured};
 
 /// The text of every match of `pattern` in `source`, parsed as a module.
 fn matches(pattern: &str, source: &str) -> Vec<String> {
@@ -598,6 +598,59 @@ d = x + y + z
         compile_pattern("$a + $b..."),
         Err(PatternError::NotInAList { .. })
     ));
+}
+
+#[test]
+fn a_sequence_takes_a_slash_or_a_bare_star_at_its_edge() {
+    let source = "def h1(a, /, b): pass
+def h2(a, /): pass
+def h3(*, b): pass
+def h4(*, b, **kw): pass
+def h5(a, *, b): pass
+";
+    // Between its items a sequence always took them; at its edge it takes them too, so a
+    // pattern need not spell what divides the parameters to reach them.
+    assert_eq!(
+        matches("def $f($p...): $...", source),
+        [
+            "def h1(a, /, b): pass",
+            "def h2(a, /): pass",
+            "def h3(*, b): pass",
+            "def h4(*, b, **kw): pass",
+            "def h5(a, *, b): pass"
+        ]
+    );
+    assert_eq!(
+        matches("def $f($p..., b): $...", source),
+        ["def h1(a, /, b): pass", "def h5(a, *, b): pass"]
+    );
+    assert_eq!(
+        matches(
+            "lambda $p...: $b",
+            "f = lambda a, /: a
+g = lambda *, k: k
+"
+        ),
+        ["lambda a, /: a", "lambda *, k: k"]
+    );
+    // A sequence still takes at least one item, so a divider alone is not enough.
+    assert_eq!(
+        matches("def $f(a, $p...): $...", source),
+        ["def h1(a, /, b): pass", "def h5(a, *, b): pass"]
+    );
+    // A hole for one node is one parameter, and takes no divider.
+    assert_eq!(matches("def $f($p): $...", source), none());
+    // What a sequence takes includes the divider, so writing it back keeps it.
+    let pattern = compile_pattern("def $f($p...): $...").unwrap();
+    let arena = parse_module(source).unwrap();
+    let captured: Vec<&str> = find_captured(&pattern, &arena, &["p"])
+        .into_iter()
+        .map(|m| &source[m.captures[0].clone()])
+        .collect();
+    assert_eq!(
+        captured,
+        ["a, /, b", "a, /", "*, b", "*, b, **kw", "a, *, b"]
+    );
 }
 
 #[test]

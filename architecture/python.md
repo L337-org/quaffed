@@ -60,6 +60,10 @@ Decisions:
   together (`PatternError::SequencesTogether`, `across_key`), and a name shared with a found item
   holding a sequence as `PatternError::SharedWithKey`, as `syntax.md`'s *Adding a language*
   asks.
+- **A `/` or a bare `*` among parameters is a divider** (`dividers` in `src/parse.rs`), which a
+  sequence takes at its edge (`syntax.md`), since Ruff's tree holds the parameters on each side
+  of one as a field of its own and a pattern that does not spell it should still reach them.  A
+  `*` before a name is that parameter's, inside its range.
 - **Which places are lists is Python's** (`lists` in `src/lists.rs` names them).  A list follows
   the tree's shape, which is CPython's: a comparison's operands are a list, a sum's are not.  Not
   flattening a nested chain, because that would change what every pattern over it matches.
