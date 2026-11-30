@@ -280,7 +280,9 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     let claims = claim(text);
     let placeholder = placeholder_stem(text);
     // First parse: every claim a placeholder, to learn which of them the grammar makes nodes.
-    let (starred, first, (mode, arena)) = starred_where_refused(text, &claims, &placeholder)?;
+    let (starred, first, (mode, arena)) =
+        starred_where_refused(text, &claims, &placeholder, parse_pattern)
+            .map_err(|(err, substituted)| invalid(err, &substituted))?;
     let is_hole: Vec<bool> = first
         .placeholders
         .iter()
@@ -381,44 +383,40 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     }
 }
 
-/// The claims a pattern's first parse needs starred, each with its star, that parse's text and
-/// what it parsed to.
-type Starred = (
-    Vec<(usize, &'static str)>,
-    Substituted,
-    (Parsed, Arena<'static>),
-);
+/// The claims a parse needs starred, each with its star, the text parsed and what it parsed to;
+/// or the first parse's error, with the text it was made in.
+pub(crate) type Starred<T> =
+    Result<(Vec<(usize, &'static str)>, Substituted, T), (ParseError, Substituted)>;
 
-/// The claims a pattern's first parse needs starred, so that a hole stands where Python allows
-/// no plain name but a hole means something a reader understands (principle 9).
+/// `text`, a pattern or a rewrite with `claims` replaced by placeholders on `stem`, parsed by
+/// `parse`, with the claims starred that it needs so that a hole stands where Python allows no
+/// plain name but a hole means something a reader understands (principle 9).
 ///
 /// - Python refuses a positional argument after a keyword argument, but a hole there stands for
 ///   arguments of any kind, and a keyword argument is found by its name wherever it stands.  So
 ///   where Ruff refuses an argument as following a keyword argument and a placeholder stands
 ///   there, it is starred with `*`, which Python allows anywhere among a call's arguments.
 /// - A dict's entries are `key: value` or `**mapping`, so a hole standing for an entry, or a
-///   sequence of them, is no entry as written.  Where the pattern is not Python and starring a
+///   sequence of them, is no entry as written.  Where the text is not Python and starring a
 ///   placeholder with `**` makes it Python, or moves the first error later, that star is kept.
 ///   A hole alone in braces, `{$e}`, is Python already: a set of one element, as Python reads it.
 ///
 /// The hole is then the starred argument or entry.  Each pass stars one more claim, so there are
-/// no more passes than claims.
-///
-/// # Errors
-///
-/// The pattern's own [`PatternError::Invalid`] where no star makes it Python.
-fn starred_where_refused(
+/// no more passes than claims.  The error, where no star makes the text Python, is the last
+/// parse's, with the stars kept so far and none of those only tried.
+pub(crate) fn starred_where_refused<T>(
     text: &str,
     claims: &[Claim],
     stem: &str,
-) -> Result<Starred, PatternError> {
+    parse: impl Fn(&str) -> Result<T, ParseError>,
+) -> Starred<T> {
     let mut starred: Vec<(usize, &'static str)> = Vec::new();
     loop {
         let substituted = substitute(text, claims, |_| true, &starred, stem);
-        let (message, offset) = match parse_pattern(&substituted.text) {
+        let (message, offset) = match parse(&substituted.text) {
             Ok(parsed) => return Ok((starred, substituted, parsed)),
             Err(ParseError::Invalid { message, offset }) => (message, offset),
-            Err(err) => return Err(invalid(err, &substituted)),
+            Err(err) => return Err((err, substituted)),
         };
         let unstarred = |at: &usize| !starred.iter().any(|(earlier, _)| earlier == at);
         if message.starts_with("Positional argument cannot follow keyword argument")
@@ -431,13 +429,13 @@ fn starred_where_refused(
             starred.push((at, "*"));
             continue;
         }
-        // Offsets are compared in the pattern as written, since a star moves the text after it.
+        // Offsets are compared in the text as written, since a star moves the text after it.
         let refused_at = substituted.written_offset(offset);
         let entry = (0..claims.len()).filter(unstarred).find(|&at| {
             let mut tried = starred.clone();
             tried.push((at, "**"));
             let trial = substitute(text, claims, |_| true, &tried, stem);
-            match parse_pattern(&trial.text) {
+            match parse(&trial.text) {
                 Ok(_) => true,
                 Err(ParseError::Invalid { offset: later, .. }) => {
                     trial.written_offset(later) > refused_at
@@ -447,12 +445,7 @@ fn starred_where_refused(
         });
         match entry {
             Some(at) => starred.push((at, "**")),
-            None => {
-                return Err(invalid(
-                    ParseError::Invalid { message, offset },
-                    &substituted,
-                ));
-            }
+            None => return Err((ParseError::Invalid { message, offset }, substituted)),
         }
     }
 }

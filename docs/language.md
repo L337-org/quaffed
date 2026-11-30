@@ -1047,6 +1047,47 @@ layout stands instead.
 
   Inside braces only a bound name may stand, so `${name|upper}` is refused as a value filter
   this build does not have, exit 5.
+- **A sequence around an item found by its name writes the items it took, without that item**,
+  and without what separated it from the item before, since the item was found wherever it
+  stood.  The rewrite writes the found item where the template puts it.  With this file:
+
+  ```python
+  # calls.py
+  run(cmd, timeout=5, check=True)
+  run(cmd, check=True)
+  ```
+
+  <!-- check: with calls.py; then calls.py -->
+  ```
+  $ quaff -e 'replace `run($args..., timeout=$t)` with `run($args..., timeout=10)` expect 1'
+  calls.py:1:1-1:31: run(cmd, timeout=5, check=True)
+  quaff: replaced 1 match in 1 file
+  [exit 0]
+  ```
+
+  leaves:
+
+  ```python
+  # calls.py
+  run(cmd, check=True, timeout=10)
+  run(cmd, check=True)
+  ```
+
+  A template may put a hole after a keyword argument, or among a dict's entries, as a pattern
+  may, and the edit is refused only where what it writes is not Python.  Here it would write
+  `cmd`, a positional argument, after `check=True`:
+
+  <!-- check: with calls.py -->
+  ```
+  $ quaff -e 'replace `run($args..., check=$c)` with `run(check=$c, $args...)` expect 2'
+  quaff: refused: the edit would leave 1 file that parses unparseable, so nothing was written:
+    "calls.py": line 1, column 17: Positional argument cannot follow keyword argument; changed by the replace at -e expression 1, at character 1
+  Change the replacement so that the file still parses, or leave it out of the statement: with `in`, with `where not FILE matches`, such as where not FILE matches "calls.py", or with a narrower scope on the command line
+  [exit 9]
+  ```
+
+  A comment in what the sequence left out is in no capture, and refuses the edit as any such
+  comment does.
 - **Indentation is derived, never written.**  A template's later lines take the indentation of the
   block the match is in, in the file's own indent unit; captured statements moved to another
   depth are shifted with them, except the lines of a multi-line string, which are part of its

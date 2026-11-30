@@ -79,7 +79,9 @@ enters one round each entry's key and value, over the range `dict_item_range` gi
 or the `**` to the value with any parentheses round either, and `src/lists.rs` lists a dict's
 entries over the same ranges.  A hole standing for an entry is no entry as written, so where a
 pattern is not Python and putting `**` before a placeholder makes it Python, or moves the first
-error later, `starred_where_refused` keeps that star, and the hole is the entry.  A dict keeps its
+error later, `starred_where_refused` keeps that star, and the hole is the entry.  A rewrite
+template is parsed the same way, so that it may write what a pattern may spell, and a site's
+name is found after its star.  A dict keeps its
 order in Python, so its entries are not keyed.
 
 **A keyword argument with its name written is found by its name** (`src/parse.rs` marks it

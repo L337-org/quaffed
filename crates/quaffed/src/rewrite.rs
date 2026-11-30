@@ -175,30 +175,6 @@ pub fn replace(
     Ok(Replaced { found, outcome })
 }
 
-/// The refusal of the first match in `captured` where a sequence named in `names` took the
-/// items on both sides of one found by its key ([`Captured::left_out`]), placed by `at`: its
-/// range holds code that is not its own, which writing the range back would write twice.
-fn split_sequence(
-    captured: &[Captured],
-    names: &[&str],
-    at: impl Fn(usize) -> Position,
-) -> Option<Refused> {
-    let (found, name) = captured.iter().find_map(|found| {
-        found
-            .left_out
-            .iter()
-            .position(|left| !left.is_empty())
-            .map(|index| (found, names[index]))
-    })?;
-    Some(Refused {
-        at: at(found.range.start),
-        why: format!(
-            "\"${name}...\" took the items on both sides of one found by its key, so it is not one \
-             stretch of code, and writing such a sequence back is not built yet"
-        ),
-    })
-}
-
 /// `text`, parsed as `arena`, with every match in `captured` written over, each capture in the
 /// order of `names`.  A match inside what another's hole captured is rewritten first, so that
 /// the hole writes back the rewritten code: the matches are rewritten in levels, the most deeply
@@ -214,9 +190,6 @@ fn nested(
     rewrite: &Rewrite,
 ) -> Result<Edited, Refused> {
     let at = |offset: usize| positions(text, &[offset])[&offset];
-    if let Some(refused) = split_sequence(captured, names, at) {
-        return Err(refused);
-    }
     // Lexed once for the first level, which widening the captures reads too.
     let first_lexed = language.lex(text);
     let captured = &whole_brackets(language, text, arena, &first_lexed, captured);
@@ -1555,9 +1528,26 @@ fn dropped_comment<'a>(
             && !found
                 .captures
                 .iter()
+                .zip(&found.left_out)
                 .take(rewrite_names(rewrite, names))
-                .any(|capture| within(capture, comment))
+                .any(|(capture, left)| {
+                    held_pieces(capture, left)
+                        .iter()
+                        .any(|piece| within(piece, comment))
+                })
     })
+}
+
+/// `capture`'s range less each of `left_out`, the stretches of the file a capture holds.
+fn held_pieces(capture: &Range<usize>, left_out: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut pieces = Vec::new();
+    let mut from = capture.start;
+    for out in left_out {
+        pieces.push(from..out.start);
+        from = out.end;
+    }
+    pieces.push(from..capture.end);
+    pieces
 }
 
 /// What a question says of `name`'s value in `found`, escaped to stay text in a string.
@@ -1941,6 +1931,17 @@ impl Job<'_> {
             .position(|n| *n == name)
             .expect("every site's name was asked for");
         self.found.captures[index].clone()
+    }
+
+    /// What the site named `name` captured, as the stretches of the file it holds: its range,
+    /// less what it left out ([`Captured::left_out`]).
+    fn pieces(&self, name: &str) -> Vec<Range<usize>> {
+        let index = self
+            .names
+            .iter()
+            .position(|n| *n == name)
+            .expect("every site's name was asked for");
+        held_pieces(&self.found.captures[index], &self.found.left_out[index])
     }
 
     fn marked(&self) -> Result<Marked, String> {
@@ -2427,7 +2428,12 @@ impl Job<'_> {
                 } else {
                     self.base.to_owned()
                 };
-                moved(self.text, &range, &base, self.lexed)
+                // A sequence that took the items around one found by its key writes them without
+                // it, and without what separated it from the item before.
+                self.pieces(&site.name)
+                    .iter()
+                    .map(|piece| moved(self.text, piece, &base, self.lexed))
+                    .collect()
             } else if let Some(filler) = filler {
                 filler.to_owned()
             } else {
@@ -3706,21 +3712,71 @@ mod tests {
     }
 
     #[test]
-    fn a_sequence_around_a_keyword_found_by_its_name_is_refused_for_now() {
+    fn a_sequence_around_a_keyword_found_by_its_name_writes_what_it_took_without_it() {
         let pattern = "run($a..., timeout=$t)";
         let with = "run($a..., timeout=10)";
         assert_eq!(
-            replaced(pattern, with, "x = 1\nrun(cmd, timeout=5, check=True)\n"),
-            Err(
-                "2:1: \"$a...\" took the items on both sides of one found by its key, so it is \
-                 not one stretch of code, and writing such a sequence back is not built yet"
-                    .to_owned()
-            )
+            ok(pattern, with, "run(cmd, timeout=5, check=True)\n"),
+            "run(cmd, check=True, timeout=10)\n"
         );
-        // Where the found keyword stands at an edge, the sequence is one stretch of code.
         assert_eq!(
             ok(pattern, with, "run(cmd, check=True, timeout=5)\n"),
             "run(cmd, check=True, timeout=10)\n"
+        );
+        assert_eq!(
+            ok(
+                "run($a..., b=$x, d=$y)",
+                "run($a..., d=$x)",
+                "run(a=1, b=2, c=3, d=4, e=5)\n"
+            ),
+            "run(a=1, c=3, e=5, d=2)\n"
+        );
+        // A comment after the found item stays with what the sequence took.
+        assert_eq!(
+            ok(
+                pattern,
+                with,
+                "run(cmd, timeout=5,  # why\n    check=True)\n"
+            ),
+            "run(cmd,  # why\n    check=True, timeout=10)\n"
+        );
+        // One between the item before and the found item is in no capture, as any is.
+        let refused = replaced(
+            pattern,
+            with,
+            "run(cmd,  # note\n    timeout=5, check=True)\n",
+        )
+        .expect_err("a comment in what was left out is dropped");
+        assert!(refused.contains("the comment \"# note\""), "{refused}");
+    }
+
+    #[test]
+    fn a_template_may_put_a_hole_after_a_keyword_or_among_a_dicts_entries() {
+        assert_eq!(
+            ok(
+                "run($a..., check=$c)",
+                "run(check=$c, $a...)",
+                "run(timeout=5, check=True)\n"
+            ),
+            "run(check=True, timeout=5)\n"
+        );
+        // What is not Python is the run's to refuse, by parsing what the edit leaves, as the
+        // language guide's example shows.
+        assert_eq!(
+            ok(
+                "run($a..., check=$c)",
+                "run(check=$c, $a...)",
+                "run(cmd, check=True)\n"
+            ),
+            "run(check=True, cmd)\n"
+        );
+        assert_eq!(
+            ok(
+                "{\"k\": $v, $r...}",
+                "{$r..., \"k\": $v}",
+                "d = {\"k\": 1, \"j\": 2}\n"
+            ),
+            "d = {\"j\": 2, \"k\": 1}\n"
         );
     }
 

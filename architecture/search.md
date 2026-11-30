@@ -395,7 +395,9 @@ structural `replace` whose rewrite is empty.
   the matches is kept.  A character the encoding cannot hold is refused as for a
   textual replace.  Each match is written over with its rewrite: what each hole captured, from the
   matcher, put where the template's sites say (`FrontEnd::compile_rewrite`), each capture
-  widened over brackets that only wrap it (`whole_brackets`).  **Layout the template does not
+  widened over brackets that only wrap it (`whole_brackets`).  A sequence that took the items on
+  both sides of one found by its key writes its range less what it left out
+  (`Captured::left_out`, `held_pieces`), and a comment or bracket there is in no capture.  **Layout the template does not
   decide is the file's, by one rule** (`diffed`): each stretch of the template between two
   anchors - its holes, and the match's start and end - is compared with the file's stretch
   between the same anchors, token by token, by their longest common run.  The tokens both share

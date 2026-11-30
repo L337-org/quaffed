@@ -102,7 +102,8 @@ count of cost unchanged; a code node's parts seen this way are kept by an `Owner
 the pattern node that sees it, since two pattern nodes can see one code node differently.  A key
 with a hole in it could be any key, so its item keeps its place.  A sequence that took the items
 on both sides of a found one captures from its first item to its last, so `Captured::left_out`
-says which found items inside that range are no part of it.  The cost check does not count the
+says which found items inside that range are no part of it, each from the end of the item before
+it, so that what separated them goes too, and a rewrite writes the range less those.  The cost check does not count the
 ways of meeting a repeated key: code that repeats none has one way, and code that does is code a
 language such as Python refuses to run, which costs more to search than any other, as
 `docs/language.md` says.

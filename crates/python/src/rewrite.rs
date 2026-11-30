@@ -24,7 +24,7 @@ use ruff_text_size::Ranged;
 
 use crate::pattern::{
     Claim, DECORATED, identifier_len, node_spanning, parse_as, parse_either, placeholder_stem,
-    substitute,
+    starred_where_refused,
 };
 
 /// Why a rewrite template could not be compiled.  Each that has a place carries it as a byte
@@ -182,38 +182,56 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     };
     let (claims, spellings) = claim(text)?;
     let stem = placeholder_stem(text);
-    let substituted = substitute(text, &claims, |_| true, &[], &stem);
     // A template of decorators alone, as a pattern can be, is parsed with a definition after it
-    // to decorate; only its sites are read from the parse, and they lie before it.
-    let decorated = format!("{}{DECORATED}", substituted.text);
-    let either = match parse_either(&substituted.text) {
-        Ok((mode, arena)) => Ok((mode, arena, substituted.text.as_str())),
-        Err(err) if substituted.text.trim_start().starts_with('@') => {
-            parse_as(&decorated, Mode::Module)
-                .map(|arena| (Mode::Module, arena, decorated.as_str()))
+    // to decorate; only its sites are read from the parse, and they lie before it.  A hole where
+    // Python allows no plain name is starred, as in a pattern.
+    let parse = |text: &str| match parse_either(text) {
+        Ok((mode, arena)) => Ok((mode, arena.into_owned(), false)),
+        Err(err) if text.trim_start().starts_with('@') => {
+            parse_as(&format!("{text}{DECORATED}"), Mode::Module)
+                .map(|arena| (Mode::Module, arena.into_owned(), true))
                 .map_err(|_| err)
         }
         Err(err) => Err(err),
     };
-    let (mode, arena, parsed_text) = either.map_err(|err| match err {
+    let (starred, substituted, (mode, arena, decorated)) = starred_where_refused(
+        text, &claims, &stem, parse,
+    )
+    .map_err(|(err, substituted)| match err {
         ParseError::Invalid { message, offset } => RewriteError::Invalid {
             message,
             offset: substituted.written_offset(offset),
         },
         ParseError::TooLong(err) => RewriteError::TooLong(err),
     })?;
+    let with_definition = format!("{}{DECORATED}", substituted.text);
+    let parsed_text = if decorated {
+        with_definition.as_str()
+    } else {
+        substituted.text.as_str()
+    };
     let has_code = arena.children(arena.root()).next().is_some();
     let parsed = ruff_python_parser::parse(parsed_text, ParseOptions::from(mode))
         .expect("text the arena was built from parses again");
     let mut sites = Vec::new();
-    for ((claim, spelling), placed) in claims.iter().zip(&spellings).zip(&substituted.placeholders)
+    for (i, ((claim, spelling), placed)) in claims
+        .iter()
+        .zip(&spellings)
+        .zip(&substituted.placeholders)
+        .enumerate()
     {
+        // A starred placeholder's range takes in its star, and its name follows it.
+        let star = starred
+            .iter()
+            .find(|(at, _)| *at == i)
+            .map_or(0, |(_, star)| star.len());
+        let name = placed.start + star..placed.end;
         let token = parsed
             .tokens()
             .iter()
             .find(|token| {
                 let range = token.range();
-                usize::from(range.start()) <= placed.start && placed.end <= usize::from(range.end())
+                usize::from(range.start()) <= name.start && name.end <= usize::from(range.end())
             })
             .map(|token| (token.kind(), token.range()));
         let site = match token {
@@ -225,8 +243,8 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
                 _,
             )) => literal_site(text, claim, *spelling, &bound)?,
             Some((TokenKind::Identifier, range))
-                if usize::from(range.start()) == placed.start
-                    && usize::from(range.end()) == placed.end
+                if usize::from(range.start()) == name.start
+                    && usize::from(range.end()) == name.end
                     && node_spanning(&arena, placed).is_some() =>
             {
                 Some(code_site(text, claim, *spelling, &bound)?)

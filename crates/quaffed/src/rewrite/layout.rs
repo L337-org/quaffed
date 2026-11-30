@@ -592,7 +592,16 @@ fn own_brackets<'a>(before: &Before<'a>) -> Vec<Vec<&'a Bracket>> {
                 .brackets
                 .iter()
                 .filter(|b| inside(b, &found.range))
-                .filter(|b| !found.captures.iter().any(|capture| inside(b, capture)))
+                // A bracket in what a sequence left out is no part of what it holds.
+                .filter(|b| {
+                    !found
+                        .captures
+                        .iter()
+                        .zip(&found.left_out)
+                        .any(|(capture, left)| {
+                            inside(b, capture) && !left.iter().any(|out| inside(b, out))
+                        })
+                })
                 .collect()
         })
         .collect()

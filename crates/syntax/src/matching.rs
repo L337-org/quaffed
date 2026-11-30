@@ -39,9 +39,11 @@ pub struct Captured {
     /// matched first, which every later use matched as equal code.
     pub captures: Vec<Range<usize>>,
     /// For each name asked for, in the same order, the code inside its capture's range that is
-    /// no part of what it captured: the items found by their keys ([`Pattern::found_by_key`])
-    /// that stood among the items a sequence took, since those are matched wherever they stand
-    /// and the sequence takes the rest.  Empty for nearly every capture.
+    /// no part of what it captured: each item found by its key ([`Pattern::found_by_key`]) that
+    /// stood among the items a sequence took, since those are matched wherever they stand and the
+    /// sequence takes the rest, from the end of the item before it, so that what separated them
+    /// goes too.  What the capture holds is its range less these.  Empty for nearly every
+    /// capture.
     pub left_out: Vec<Vec<Range<usize>>>,
 }
 
@@ -1805,17 +1807,23 @@ impl<'p, 't> Matcher<'p, 't> {
                     let range = part_range(first).start..part_range(last).end;
                     // Only a view takes an item out from among the rest.
                     let left_out = if owner.by.is_some() {
-                        self.target
-                            .children(owner.node)
-                            .filter(|child| {
-                                let inner = self.target.range(*child);
+                        let children: Vec<NodeId> = self.target.children(owner.node).collect();
+                        children
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, child)| {
+                                let inner = self.target.range(**child);
                                 range.start <= inner.start
                                     && inner.end <= range.end
                                     && !parts
                                         .iter()
-                                        .any(|part| matches!(part, Part::Child(c) if c == child))
+                                        .any(|part| matches!(part, Part::Child(c) if c == *child))
                             })
-                            .map(|child| self.target.range(child))
+                            // The capture starts at an item it took, so one stands before.
+                            .map(|(i, child)| {
+                                self.target.range(children[i - 1]).end
+                                    ..self.target.range(*child).end
+                            })
                             .collect()
                     } else {
                         Vec::new()
@@ -4455,7 +4463,7 @@ mod trees {
         assert_eq!(
             captured_with_left_out("(c $p... ; (=k a $v))", "(c x ; (=k a 1) ; y)", &["p", "v"]),
             [[
-                ("x ; a 1 ; y".to_owned(), vec!["a 1".to_owned()]),
+                ("x ; a 1 ; y".to_owned(), vec![" ; a 1".to_owned()]),
                 ("1".to_owned(), Vec::new()),
             ]]
         );
