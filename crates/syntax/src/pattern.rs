@@ -67,8 +67,8 @@ impl Pattern {
     /// Whether `node` is an item the code's items are searched for by its key, wherever they
     /// stand: one its arena marks keyed ([`Arena::key`]), whose key holds no hole.  Such an item
     /// is matched with one of the code's items of equal key among the same node's children, any
-    /// of them where the code repeats the key, and
-    /// the pattern's other items with what is left, in order, so that it divides nothing: two
+    /// of them where the code repeats the key, and the pattern's other items with what is left,
+    /// in order, so that it divides nothing: two
     /// sequence holes with only such items between them stand together.  A key with a hole in
     /// it, as in `$k=$v`, could be any key, so that item keeps its place.
     #[must_use]

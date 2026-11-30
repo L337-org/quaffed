@@ -89,8 +89,8 @@ the cost check's, is not the grammar: it is refused under 5.
 
 **10. An everyday question takes one statement.**  If an ordinary question needs several
 statements listing syntactic variants, the language is missing something, and that is what gets
-designed.  A hole always matches something; a hole that may match nothing will say so in its
-spelling.
+designed.  A hole always matches something, so a pattern that silently captures nothing cannot
+hide a mistake; one that may match nothing must say so in its spelling.
 
 ## Method
 

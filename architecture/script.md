@@ -95,7 +95,7 @@ drops a leading byte-order mark, so the parser never sees one.
 
 The command line parses every source into one `Program` and runs the checker; planning
 (`crates/quaffed/src/run/plan.rs`) then refuses, exit 5 where it was written, anything that parses
-but this build cannot yet run.  `delete` is planned as a structural `replace` with an empty
+but this build does not run.  `delete` is planned as a structural `replace` with an empty
 rewrite and has no behaviour of its own.  The phases, editing and exit codes are `search.md`'s.
 
 ## Properties
