@@ -1561,7 +1561,10 @@ fn escaped_note(text: &str, found: &Captured, names: &[&str], name: &str) -> Str
          end or as code - a quote, a backslash, a line break, or a brace in an f-string - so it \
          was escaped, and the string holds the text as captured: if the code was meant to run, \
          write the hole outside the string in the rewrite",
-        &text[found.captures[index].clone()]
+        held_pieces(&found.captures[index], &found.left_out[index])
+            .iter()
+            .map(|piece| &text[piece.clone()])
+            .collect::<String>()
     )
 }
 
@@ -2419,7 +2422,6 @@ impl Job<'_> {
                 Some(gap) => out.push_str(&gap.text),
                 None => gaps.copy(&mut out, &marked.indented, copied..place),
             }
-            let range = self.capture(&site.name);
             let value = if !site.in_literal {
                 // On the template's first line, the line is the file's, up to the match, in the
                 // block the match is in.
@@ -2437,7 +2439,13 @@ impl Job<'_> {
             } else if let Some(filler) = filler {
                 filler.to_owned()
             } else {
-                let value = &self.text[range];
+                // What it captured, as a code site writes it: without what it left out.
+                let value: String = self
+                    .pieces(&site.name)
+                    .iter()
+                    .map(|piece| &self.text[piece.clone()])
+                    .collect();
+                let value = value.as_str();
                 let part = marked
                     .own
                     .strings
@@ -3751,6 +3759,26 @@ mod tests {
     }
 
     #[test]
+    fn a_mistyped_template_keeps_the_error_its_text_earns() {
+        let pattern = PYTHON
+            .compile_pattern("g($a)")
+            .expect("the pattern compiles");
+        for (template, message) in [
+            ("f(x $a)", "Expected `,`, found identifier"),
+            (
+                "f(k=1, $a.y)",
+                "Positional argument cannot follow keyword argument",
+            ),
+        ] {
+            let err = PYTHON
+                .compile_rewrite(template, &pattern)
+                .expect_err("the template is not Python")
+                .to_string();
+            assert!(err.ends_with(message), "{template}: {err}");
+        }
+    }
+
+    #[test]
     fn a_template_may_put_a_hole_after_a_keyword_or_among_a_dicts_entries() {
         assert_eq!(
             ok(
@@ -3759,6 +3787,15 @@ mod tests {
                 "run(timeout=5, check=True)\n"
             ),
             "run(check=True, timeout=5)\n"
+        );
+        // One capture is one piece of code wherever it is written: in a string too.
+        assert_eq!(
+            ok(
+                "run($a..., timeout=$t)",
+                "log(\"$a\")",
+                "run(cmd, timeout=5, check=True)\n"
+            ),
+            "log(\"cmd, check=True\")\n"
         );
         // What is not Python is the run's to refuse, by parsing what the edit leaves, as the
         // language guide's example shows.

@@ -66,7 +66,8 @@ impl Pattern {
 
     /// Whether `node` is an item the code's items are searched for by its key, wherever they
     /// stand: one its arena marks keyed ([`Arena::key`]), whose key holds no hole.  Such an item
-    /// is matched with the code's first item of equal key among the same node's children, and
+    /// is matched with one of the code's items of equal key among the same node's children, any
+    /// of them where the code repeats the key, and
     /// the pattern's other items with what is left, in order, so that it divides nothing: two
     /// sequence holes with only such items between them stand together.  A key with a hole in
     /// it, as in `$k=$v`, could be any key, so that item keeps its place.
@@ -82,11 +83,34 @@ impl Pattern {
         })
     }
 
+    /// Whether `node` can bind the names inside it in more than one way: it holds a sequence
+    /// hole, whose stop can move, or a node with an item found by its key, which can meet any of
+    /// the items of a key the code repeats.  Otherwise each name in it binds one way.
+    #[must_use]
+    pub fn binds_more_than_one_way(&self, node: NodeId) -> bool {
+        let outer = self.arena.range(node);
+        // A descendant comes after its node in pre-order and lies within it; a hole that wraps
+        // the node with the same range, as a statement holes its expression, lies within it but
+        // before.
+        let inside = |n: NodeId| {
+            let range = self.arena.range(n);
+            n >= node && outer.start <= range.start && range.end <= outer.end
+        };
+        self.holes
+            .iter()
+            .any(|(hole, spelled)| spelled.sequence && inside(*hole))
+            || self
+                .arena
+                .nodes_within(outer.clone())
+                .any(|n| inside(n) && n != node && self.found_by_key(n))
+    }
+
     /// A hole in an item before an item found by its key ([`Pattern::found_by_key`]) among one
     /// node's children, naming a name the found item uses, where the found item holds a sequence
-    /// hole: the first such, if any.  An item found by its key is matched before the items that
-    /// stand before it, so a name both use would be bound by the found item first, and a
-    /// sequence in it could bind the name in more than one way, which the items before it, matched
+    /// hole or a found item of its own ([`Pattern::binds_more_than_one_way`]): the first such, if
+    /// any.  An item found by its key is matched before the items that stand before it, so a
+    /// name both use would be bound by the found item first, and it could bind the name in more
+    /// than one way, which the items before it, matched
     /// after it, would have to choose among: the search orders the ways of binding a name by where
     /// the name is written, so it could miss a match.  Every language's compiler refuses such a
     /// pattern, and [`crate::find`] treats one as a defect in the compiler.
@@ -105,11 +129,11 @@ impl Pattern {
                 if !self.found_by_key(found) {
                     continue;
                 }
-                let inside: Vec<&(NodeId, Hole)> =
-                    self.holes.iter().filter(within(found)).collect();
-                if !inside.iter().any(|(_, hole)| hole.sequence) {
+                if !self.binds_more_than_one_way(found) {
                     continue;
                 }
+                let inside: Vec<&(NodeId, Hole)> =
+                    self.holes.iter().filter(within(found)).collect();
                 let names: Vec<&str> = inside
                     .iter()
                     .filter_map(|(_, hole)| hole.name.as_deref())

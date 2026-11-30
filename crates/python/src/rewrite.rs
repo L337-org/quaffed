@@ -17,7 +17,7 @@
 
 use std::fmt;
 
-use quaffed_syntax::{Hole, ParseError, Pattern, Rewrite, Site};
+use quaffed_syntax::{Arena, Hole, ParseError, Pattern, Rewrite, Site};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::Ranged;
@@ -194,8 +194,11 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
         }
         Err(err) => Err(err),
     };
+    let spans = |(_, arena, _): &(Mode, Arena<'static>, bool), range: &std::ops::Range<usize>| {
+        node_spanning(arena, range).is_some()
+    };
     let (starred, substituted, (mode, arena, decorated)) = starred_where_refused(
-        text, &claims, &stem, parse,
+        text, &claims, &stem, parse, spans,
     )
     .map_err(|(err, substituted)| match err {
         ParseError::Invalid { message, offset } => RewriteError::Invalid {

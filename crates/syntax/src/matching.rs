@@ -679,7 +679,7 @@ fn between_first_and_last<'a>(all: &[Part<'a>]) -> Vec<Part<'a>> {
 
 /// A pattern node's parts as a match takes them: with each of its items found by its key
 /// ([`Pattern::found_by_key`]) first, in the order written, and the rest after them as
-/// [`taken_first`] leaves them.  Matched against the code's parts as [`view`] puts them, the
+/// [`taken_first`] leaves them.  Matched against the code's parts as [`views`] puts them, the
 /// found items meet the code's items of equal key and the rest the code's rest, in order, so
 /// that every shortcut and every count of what a search costs holds as for any list.
 fn wanted_parts(pattern: &Pattern, node: NodeId) -> Vec<Part<'_>> {
@@ -980,11 +980,7 @@ fn exported<'p>(pattern: &'p Pattern, node: NodeId, tested: &[&str]) -> Vec<(&'p
         let range = shape.range(n);
         n >= node && outer.start <= range.start && range.end <= outer.end
     };
-    if pattern.hole(node).is_some()
-        || !pattern
-            .holes()
-            .any(|(hole, spelled)| spelled.sequence && inside(hole))
-    {
+    if pattern.hole(node).is_some() || !pattern.binds_more_than_one_way(node) {
         return Vec::new();
     }
     // Holes come in pre-order, so the first seen of each name is where it is first bound.
@@ -1471,7 +1467,7 @@ enum Within {
 }
 
 /// Whose parts a list of the code is: a node's as they stand, or as `by`, a pattern node with
-/// items found by their keys, matches them ([`view`]), the items it finds first.
+/// items found by their keys, matches them ([`views`]), the items it finds first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Owner {
     node: NodeId,
@@ -1538,7 +1534,7 @@ struct List<'p> {
     /// Whether any part is a sequence hole, without which nothing is worth remembering.
     sequences: bool,
     /// Whether any part is an item found by its key, so that the code's parts are seen as
-    /// [`view`] puts them.
+    /// [`views`] puts them.
     keyed: bool,
     /// The names used in `wanted[i..]`, each part's descendants included, by slot.
     uses: Vec<Vec<usize>>,
@@ -4454,6 +4450,22 @@ mod trees {
             ),
             1
         );
+        // A node holding a found item can bind a name more than one way, so an item after it
+        // that reads the name can ask it for another.
+        assert_eq!(
+            found(
+                "(f (g (=k m $a) ; $_) ; $a)",
+                "(f (g (=k m 2) ; (=k m 1)) ; 1)"
+            ),
+            1
+        );
+        assert_eq!(
+            found(
+                "(f $a ; (g (=k m $a) ; $_))",
+                "(f 1 ; (g (=k m 2) ; (=k m 1)))"
+            ),
+            1
+        );
     }
 
     /// A sequence that took the items on both sides of a found one captures from its first item
@@ -4538,6 +4550,46 @@ mod trees {
         let (s, t) = (valued("s"), valued("t"));
         assert!(equal_code(&s, s.root(), &valued("s"), NodeId(0)));
         assert!(!equal_code(&s, s.root(), &t, t.root()), "another value");
+    }
+
+    /// Each way of seeing the code puts the items the pattern's keys meet first, in the order
+    /// the pattern writes them, and the rest after them: one way where the code repeats no key,
+    /// one for each item of a repeated key, and none where a key is missing.
+    #[test]
+    fn views_put_each_way_of_meeting_the_keys_first() {
+        let seen = |pattern_text: &str, target_text: &str| -> Vec<String> {
+            let pattern = pattern(pattern_text);
+            let (target, _) = build(target_text);
+            let wanted = pattern
+                .arena()
+                .children(pattern.arena().root())
+                .next()
+                .unwrap();
+            let node = target.children(target.root()).next().unwrap();
+            views(&pattern, &target, wanted, node)
+                .iter()
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .map(|part| match part {
+                            Part::Child(child) => target.source(*child).to_owned(),
+                            Part::Token(token) => target.token_text(token).to_owned(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        assert_eq!(
+            seen("(c (=k b 2) ; (=k a 1))", "(c (=k a 1) ; x ; (=k b 2))"),
+            ["b 2 a 1 x"]
+        );
+        assert_eq!(
+            seen("(c (=k a $v) ; x)", "(c (=k a 1) ; (=k a 2) ; x)"),
+            ["a 1 a 2 ; x", "a 2 a 1 ; x"]
+        );
+        assert_eq!(seen("(c (=k z $v))", "(c (=k a 1))"), Vec::<String>::new());
+        assert_eq!(seen("(c x ; y)", "(c x ; y)"), ["x ; y"]);
     }
 
     /// The parts a match takes: found items first, and the rest less what separated them, with
@@ -4766,8 +4818,10 @@ mod trees {
                 return false;
             }
             // The trees built here carry no values, so none is compared.  An item found by its
-            // key meets the code's item of that key, wherever it stands, by the view the matcher
-            // uses, which the tests of `view` hold to the rule.
+            // key meets the code's items of that key through the matcher's own `views`, so the
+            // properties hold the two matchers to each other, not to the rule: the named tests
+            // `views_put_each_way_of_meeting_the_keys_first` and
+            // `an_item_found_by_its_key_is_matched_wherever_it_stands` hold it to the rule.
             let wanted_parts = wanted_parts(self.pattern, wanted);
             views(self.pattern, self.target, wanted, node)
                 .into_iter()

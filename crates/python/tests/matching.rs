@@ -1099,3 +1099,40 @@ fn two_sequences_together_among_a_dicts_entries_are_refused() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn a_mistyped_pattern_keeps_the_error_its_text_earns() {
+    // A star that only makes the text Python some other way, `f(x **b)`, is not kept.
+    for (pattern, message) in [
+        ("f(x $b)", "Expected `,`, found identifier"),
+        ("[$a $b]", "Expected `,`, found identifier"),
+        (
+            "f(k=1, $b.x)",
+            "Positional argument cannot follow keyword argument",
+        ),
+    ] {
+        match compile_pattern(pattern) {
+            Err(err @ PatternError::Invalid { .. }) => {
+                assert!(err.to_string().ends_with(message), "{pattern}: {err}");
+            }
+            other => panic!("{pattern}: {other:?}"),
+        }
+    }
+    // After `**`, a hole stands for one of the keyword arguments Python allows there.
+    assert_eq!(
+        matches("f(**$m, $a)", "f(**kw, a=1)\nf(**kw)\n"),
+        ["f(**kw, a=1)"]
+    );
+}
+
+#[test]
+fn a_repeated_keyword_inside_a_node_is_met_whichever_way_a_later_item_needs() {
+    assert_eq!(
+        matches("f(g(m=$a, $_), $a)", "f(g(m=2, m=1), 1)\n"),
+        ["f(g(m=2, m=1), 1)"]
+    );
+    assert_eq!(
+        matches("f(k=g(m=$a, $_), h=$a)", "f(h=1, k=g(m=2, m=1))\n"),
+        ["f(h=1, k=g(m=2, m=1))"]
+    );
+}

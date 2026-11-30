@@ -280,9 +280,14 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     let claims = claim(text);
     let placeholder = placeholder_stem(text);
     // First parse: every claim a placeholder, to learn which of them the grammar makes nodes.
-    let (starred, first, (mode, arena)) =
-        starred_where_refused(text, &claims, &placeholder, parse_pattern)
-            .map_err(|(err, substituted)| invalid(err, &substituted))?;
+    let (starred, first, (mode, arena)) = starred_where_refused(
+        text,
+        &claims,
+        &placeholder,
+        parse_pattern,
+        |(_, arena), range| node_spanning(arena, range).is_some(),
+    )
+    .map_err(|(err, substituted)| invalid(err, &substituted))?;
     let is_hole: Vec<bool> = first
         .placeholders
         .iter()
@@ -390,7 +395,8 @@ pub(crate) type Starred<T> =
 
 /// `text`, a pattern or a rewrite with `claims` replaced by placeholders on `stem`, parsed by
 /// `parse`, with the claims starred that it needs so that a hole stands where Python allows no
-/// plain name but a hole means something a reader understands (principle 9).
+/// plain name but a hole means something a reader understands (principle 9).  `spans` says
+/// whether a node of a parse spans a range of its text exactly.
 ///
 /// - Python refuses a positional argument after a keyword argument, but a hole there stands for
 ///   arguments of any kind, and a keyword argument is found by its name wherever it stands.  So
@@ -398,28 +404,47 @@ pub(crate) type Starred<T> =
 ///   there, it is starred with `*`, which Python allows anywhere among a call's arguments.
 /// - A dict's entries are `key: value` or `**mapping`, so a hole standing for an entry, or a
 ///   sequence of them, is no entry as written.  Where the text is not Python and starring a
-///   placeholder with `**` makes it Python, or moves the first error later, that star is kept.
+///   placeholder with `**` makes it Python, or moves the first error later, the star is tried.
 ///   A hole alone in braces, `{$e}`, is Python already: a set of one element, as Python reads it.
 ///
-/// The hole is then the starred argument or entry.  Each pass stars one more claim, so there are
-/// no more passes than claims.  The error, where no star makes the text Python, is the last
-/// parse's, with the stars kept so far and none of those only tried.
+/// The stars are kept only where the text then parses with a node spanning each starred
+/// placeholder, star and all, so that each is a hole: an argument or an entry.  Otherwise a star
+/// only made a mistyped text Python some other way - `f(x $b)` read as `f(x **b)` - and the error
+/// is the unstarred parse's, the one the text as written earns.  Each pass tries one more star,
+/// so there are no more passes than claims.
 pub(crate) fn starred_where_refused<T>(
     text: &str,
     claims: &[Claim],
     stem: &str,
     parse: impl Fn(&str) -> Result<T, ParseError>,
+    spans: impl Fn(&T, &Range<usize>) -> bool,
 ) -> Starred<T> {
+    let unstarred_error = || {
+        let first = substitute(text, claims, |_| true, &[], stem);
+        match parse(&first.text) {
+            Err(err) => (err, first),
+            Ok(_) => unreachable!("only text that failed to parse is starred"),
+        }
+    };
     let mut starred: Vec<(usize, &'static str)> = Vec::new();
     loop {
         let substituted = substitute(text, claims, |_| true, &starred, stem);
         let (message, offset) = match parse(&substituted.text) {
-            Ok(parsed) => return Ok((starred, substituted, parsed)),
+            Ok(parsed) => {
+                let holes = starred
+                    .iter()
+                    .all(|(at, _)| spans(&parsed, &substituted.placeholders[*at]));
+                return if holes {
+                    Ok((starred, substituted, parsed))
+                } else {
+                    Err(unstarred_error())
+                };
+            }
             Err(ParseError::Invalid { message, offset }) => (message, offset),
             Err(err) => return Err((err, substituted)),
         };
         let unstarred = |at: &usize| !starred.iter().any(|(earlier, _)| earlier == at);
-        if message.starts_with("Positional argument cannot follow keyword argument")
+        if message == "Positional argument cannot follow keyword argument"
             && let Some(at) = substituted
                 .placeholders
                 .iter()
@@ -445,7 +470,7 @@ pub(crate) fn starred_where_refused<T>(
         });
         match entry {
             Some(at) => starred.push((at, "**")),
-            None => return Err((ParseError::Invalid { message, offset }, substituted)),
+            None => return Err(unstarred_error()),
         }
     }
 }
