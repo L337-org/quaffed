@@ -61,8 +61,9 @@ type Taken = (Vec<Range<usize>>, Vec<Vec<Range<usize>>>);
 ///
 /// If the pattern and the arena are of different languages, which is a defect in the caller, or
 /// the pattern has a sequence hole at the start or end of a run of statements
-/// ([`Pattern::unbounded_sequence`]) or is too costly to search ([`Pattern::costly`]), which is a
-/// defect in its compiler.
+/// ([`Pattern::unbounded_sequence`]), is too costly to search ([`Pattern::costly`]), or shares a
+/// name with an item found by its key ([`Pattern::shared_with_key`]), which is a defect in its
+/// compiler.
 #[must_use]
 pub fn find(pattern: &Pattern, target: &Arena<'_>) -> Vec<Match> {
     assert!(
@@ -99,6 +100,10 @@ pub fn find_captured(pattern: &Pattern, target: &Arena<'_>, kept: &[&str]) -> Ve
     assert!(
         pattern.costly().is_none(),
         "a pattern compiler let through a pattern too costly to search"
+    );
+    assert!(
+        pattern.shared_with_key().is_none(),
+        "a pattern compiler let through a name shared with an item found by its key"
     );
     assert_binds(pattern, kept);
     find_in(pattern, target, true, &[], None, None, &[], kept)
@@ -146,6 +151,10 @@ fn check_where(pattern: &Pattern, tested: &[&str]) {
         pattern.costly_with(tested).is_none(),
         "a where was searched with that makes its pattern too costly to search"
     );
+    assert!(
+        pattern.shared_with_key().is_none(),
+        "a pattern compiler let through a name shared with an item found by its key"
+    );
     for name in tested {
         assert!(
             pattern
@@ -174,7 +183,9 @@ pub fn matches_at(
     bound: &[(&str, NodeId)],
 ) -> bool {
     assert!(
-        pattern.unbounded_sequence().is_none() && pattern.costly().is_none(),
+        pattern.unbounded_sequence().is_none()
+            && pattern.costly().is_none()
+            && pattern.shared_with_key().is_none(),
         "a pattern compiler let through a pattern it refuses"
     );
     for (name, _) in bound {
@@ -3154,10 +3165,10 @@ impl<'a> Same<'a, '_> {
     /// stands where its place means nothing, so two nodes that differ only in the order of such
     /// items hold the same code: `f(a=1, b=2)` and `f(b=2, a=1)`.
     ///
-    /// A run's own parts are not reordered: comparing a run in its items' order could not use
-    /// the constant-time comparison of runs ([`Matcher::equal_run`]), and reading it in full was
-    /// measured to make an accepted search grow with the cube of the code's length.  That is a
-    /// recorded exception to comparing code as code, in `architecture/principles.md`.
+    /// A run's own parts are not reordered: a run is compared in constant time by its hashes in
+    /// source order ([`Matcher::equal_run`]), and reading it in its items' order instead would
+    /// break the square bound the cost check promises.  That is a recorded exception to
+    /// comparing code as code, in `architecture/principles.md`.
     fn in_order(&self, node: NodeId) -> Vec<Part<'a>> {
         let all = parts(self.arena, node);
         let mut keyed: Vec<(Vec<Code<'a>>, usize)> = all
@@ -4107,6 +4118,7 @@ mod remembered_against_backtracking {
                 .collect();
             let pattern = nested_pattern(&items, separated);
             prop_assume!(pattern.costly_with(&[name.as_str()]).is_none());
+            prop_assume!(pattern.shared_with_key().is_none());
             let target = nested_target(&statements, split.min(statements.len()), separated);
             let mut passes = |nodes: &[NodeId]| target.source(nodes[0]) == STATEMENTS[wanted];
             let remembered = find_with(&pattern, &target, true, &[&name], Some(&mut passes));
@@ -5460,6 +5472,7 @@ mod trees {
             };
             prop_assume!(compiled.unbounded_sequence().is_none());
             prop_assume!(compiled.costly_with(&[name]).is_none());
+            prop_assume!(compiled.shared_with_key().is_none());
             let (built, _) = build(&target);
             let same = Same { arena: &built };
             let kept: Vec<String> = find_where(&compiled, &built, &[name], &mut |nodes| {
@@ -5503,6 +5516,7 @@ mod trees {
             };
             prop_assume!(compiled.unbounded_sequence().is_none());
             prop_assume!(compiled.costly_with(&[name]).is_none());
+            prop_assume!(compiled.shared_with_key().is_none());
             let (built, _) = build(&target);
             let same = Same { arena: &built };
             let kept: Vec<String> = find_where(&compiled, &built, &[name], &mut |nodes| {

@@ -569,7 +569,9 @@ impl<'text> Builder<'text> {
         }
     }
 
-    /// Gives the node open now a value it compares by in place of its children.
+    /// Gives the node open now a value it compares by in place of its children.  A value belongs
+    /// to a kind: an adapter gives one to every node of a kind or to none, which the matcher
+    /// relies on in comparing two nodes of one kind.
     ///
     /// # Panics
     ///

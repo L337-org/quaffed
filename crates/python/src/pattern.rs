@@ -269,7 +269,8 @@ pub(crate) struct Claim {
 /// `$_...`, uses one name for a node and a sequence, puts a hole inside a name Python reads as
 /// one, is nothing but holes, starts or ends a run of statements with a sequence hole, puts a
 /// sequence hole where the code holds one node or beside another in one list, is several
-/// decorators alone, is too costly to search ([`Pattern::costly`]), or is too long.
+/// decorators alone, is too costly to search ([`Pattern::costly`]), shares a name with an item
+/// found by its key ([`Pattern::shared_with_key`]), or is too long.
 /// Nothing partial is returned.
 ///
 /// # Panics

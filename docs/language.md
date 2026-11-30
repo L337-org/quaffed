@@ -894,9 +894,9 @@ A file in one of these has structural support.
 for an entry and a sequence for several: `{"k": $v, $...}` matches a dict whose first entry has
 the key `"k"`, `{$..., "k": $v, $...}` one where it stands between others, and `{$e, "k": $v}`
 one of two entries ending with it.  Python keeps a dict's order, so its entries match in order
-and are not found by their keys: finding `"k"` wherever it stands takes those patterns and
-`{$..., "k": $v}`, each its own statement.  A hole alone in braces, `{$e}`, is a set of one
-element, as Python reads `{x}`.
+and are not found by their keys: finding `"k"` wherever it stands takes four statements, first,
+between, last and alone: `{"k": $v, $...}`, `{$..., "k": $v, $...}`, `{$..., "k": $v}` and
+`{"k": $v}`.  A hole alone in braces, `{$e}`, is a set of one element, as Python reads `{x}`.
 
 **A keyword argument with its name written is found by its name**, wherever it stands among a
 call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a
@@ -1542,9 +1542,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   round a Python `from` import's names, is kept round the same items, and any other comment in no
   capture refuses the edit.  A rewrite with no code is the exception: it
   [deletes](#deleting-code), and every comment inside the match goes with it.  A sequence hole
-  captures everything between its first node and its last, but an item found by its name and
-  what separated it from the item before, and the whole of any bracket that only wraps one of
-  them.
+  captures everything between its first node and its last, and the whole of any bracket that
+  only wraps one of them, except an item found by its name and what separated it from the item
+  before.
 - **A trailing comma and a semicolon between statements are layout**, so `f($a, $b)` matches a
   call a formatter has split over lines and ended with a comma.
 - **Implicitly concatenated plain strings are joined, but f-strings are not**: `"abc"` matches
@@ -1601,8 +1601,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
 - **A file with structural support that quaff cannot parse stops a structural search** (exit 9),
   including one its language refuses to read, and a Python file in an encoding Python reads and
   quaff does not, such as GBK.
-  A textual query alone still searches it, but one in the same run as a structural pattern is
-  stopped with it.
+  A textual query alone still searches a file quaff cannot parse, but not one its language
+  refuses to read, which no search reads, with a note; a textual query in the same run as a
+  structural pattern is stopped with it.
 - **A Python file with no coding line is UTF-8 to a structural search, whatever `.editorconfig`
   or git attributes say**, since that is how Python reads it.  A textual search follows those
   declarations, as listed under [Encodings](#encodings), so with `charset = latin1` for `*.py`,
