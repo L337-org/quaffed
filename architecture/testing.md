@@ -170,7 +170,10 @@ How the help is read:
 the cost check (`Pattern::costly`) to a fixed corpus of generated patterns.  Its snapshot has one
 line per pattern: its verdict alone and with each name a `where` could test, and the matcher's
 work over the pattern filled in at two lengths, and spoiled so that it fails at its end.  The test
-fails where an accepted pattern's work grows faster than the square of the code, and its snapshot
+fails where an accepted pattern's work grows faster than the square of the code between those
+lengths and again over code four times longer still: work that grows with the square can grow
+steeply between short lengths, where a search that ends early saves much of it, but not
+between longer ones, while work that grows with the cube keeps growing steeply.  Its snapshot
 names every pattern whose verdict, reported hole or work moved.  The property
 `no_accepted_pattern_costs_more_than_the_square` measures the same way over generated patterns,
 deeper than the corpus's, so that a shape the corpus never holds is still met in time.  Proptest

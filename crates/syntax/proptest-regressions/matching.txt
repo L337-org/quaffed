@@ -17,3 +17,6 @@ cc 1271c2b19700ba915b96304864ee9cb1ea513cfc8aaaef542d4727bcd5590395 # shrinks to
 cc 4f42468e258c074b92f62e69ea8a830caaf85aeac571e1d95a5d330b1b367eee # shrinks to pattern = ["y", "(g $q... $q... $a)"], target = ["x", "x", "x", "x", "x", "x", "[y (g y y x)]"], length = 3
 cc 6b09582ed559ebf55b2119f989b2dbb51a0a109c5e3435975dcf1f25890d366a # overlapping captures: $b (g $p... $a $q...) over [(g x) [x] x [x (g x x) x x (g x x x x x)]], a where on $a
 cc 0ae96a68d9e3e8711744027fb1b43f3cc4ec17677fd3276dc97b1d8992fa86d4 # shrinks to pattern = ["x", "$q...", "(g y $a $q... $p...)"], target = ["x", "y", "(g y (g x x) y (g x x x))"], length = 1
+cc 26121f42e1a2f50e706aac000978edc6edb73e44a845fc2a466677165c57c70f # shrinks to items = ["$q...", "$p...", "x", "$a", "$a", "$b", "$p..."], run = false
+cc 76180287c63c4d4839826820864b7a77bf91c8e1ee2193ec04de54d53b3b6c6d # shrinks to pattern = ["$...", "(g $... $a)", "$a", "$p..."], target = ["x", "(g x x)", "(g x x)", "x", "x"]
+cc 4a1bf86640fa865caaa08d5e82f781f7c1b80cf2232e5fe26e514b8c21976424 # shrinks to items = ["$q...", "$...", "$q...", "$p...", "$a", "$p..."], run = false

@@ -678,10 +678,11 @@ impl Pattern {
     /// stop before it; a single hole binds where it stands, and a sequence from there to its
     /// stop.  A node's list starts where the node stands, and since a node matches its whole
     /// list, a sequence with no free sequence after it in a node's list ends where the list
-    /// does.  A sequence that repeats an earlier binding takes that binding's length.  A plain
-    /// search stops a sequence whose name nothing else reads at the first place the code after it
-    /// stands, when that settles the rest; over a run of statements it works out again, from
-    /// every start, what it worked out with a name bound.  A `where` gathers every way of binding
+    /// does, less what the sequences after it repeat, so its stop also depends on what put those
+    /// where they stand.  A sequence that repeats an earlier binding takes that binding's length.
+    /// A plain search stops a sequence whose name nothing else reads at the first place the code
+    /// after it stands, when that settles the rest; over a run of statements it works out again,
+    /// from every start, what it worked out with a name bound.  A `where` gathers every way of binding
     /// what it tests, carrying each to the end.  A place in the code, or a node, is one of as
     /// many as the code's length however many stops it depends on, a run of code one of the
     /// square; and a stop inside a node settles where the node stands, where that is a fixed way
@@ -1073,8 +1074,28 @@ impl<'p> Cost<'p> {
         let wanted = walk.wanted;
         let settled = walk.plain && self.settled(wanted, walk.whole, i);
         // A node's parts all match, so a stop with no sequence of its own after it is wherever
-        // the code after it, which ends where the node does, starts.
+        // the code after it, which ends where the node does, starts.  That code is as long as
+        // whatever the sequences after it repeat, so the stop also depends on what put each of
+        // those where it stands: an earlier name's binding, or, for this sequence's own name,
+        // where it starts.
         let pinned = walk.whole && !wanted[i + 1..].iter().any(|part| self.free_sequence(part));
+        let repeated: Free = wanted[i + 1..]
+            .iter()
+            .filter_map(|part| match part {
+                Part::Child(later) if is_sequence(self.pattern, part) => self
+                    .pattern
+                    .hole(*later)
+                    .and_then(|spelled| spelled.name.as_deref()),
+                _ => None,
+            })
+            .flat_map(|name| {
+                if hole.name.as_deref() == Some(name) {
+                    here.0.clone()
+                } else {
+                    self.depends(name)
+                }
+            })
+            .collect();
         // Gathering ways, a sequence whose take nothing reads or carries, and whose ways more
         // than one place asks for, has them from the next place's ([`Matcher::ways_sequence`]):
         // its states are one for each place it could stop and what the rest reads, wherever it
@@ -1104,7 +1125,9 @@ impl<'p> Cost<'p> {
         let after = if settled {
             (here.0.clone(), false)
         } else if pinned {
-            (walk.at.clone(), walk.exact)
+            let mut at = walk.at.clone();
+            at.extend(repeated.iter().copied());
+            (at, walk.exact && repeated.is_empty())
         } else {
             (Free::from([child.0]), true)
         };
@@ -2455,7 +2478,8 @@ impl<'p, 't> Matcher<'p, 't> {
     }
 
     /// Matches the fixed parts `list.wanted[segment]`, which hold no sequence, from
-    /// `place.from`, and says where they end.
+    /// `place.from`, and says where they end: `None` if no way of binding the names they bind
+    /// lets all of them match there.
     fn fixed(
         &self,
         list: &List<'p>,
@@ -2465,17 +2489,33 @@ impl<'p, 't> Matcher<'p, 't> {
         bindings: &mut Bindings,
     ) -> Option<usize> {
         let mut from = place.from;
-        for at in segment {
+        for at in segment.clone() {
             let here = available[..place.limit].get(from).copied()?;
             let matched = match (list.wanted[at], here) {
                 (Part::Token(token), Part::Token(other)) => {
                     self.shape.token_text(token) == self.target.token_text(other)
                 }
-                // A node that can bind a name more than one way stands if any way does; which
-                // way the rest needs is the match's to find, so it binds nothing here.
-                (Part::Child(child), Part::Child(node)) if !list.exports[at].is_empty() => !self
-                    .node_ways(child, node, bindings, &list.exports[at])
-                    .is_empty(),
+                // A node that can bind a name more than one way stands if some way lets the rest
+                // of the code stand too.  The code after it can read what it binds, so standing
+                // with no way bound would let a later use of the name bind afresh and seem to
+                // match, and a place where the code does not stand would settle the sequence
+                // before it ([`List`]).
+                (Part::Child(child), Part::Child(node)) if !list.exports[at].is_empty() => {
+                    let rest = Place {
+                        from: from + 1,
+                        ..place
+                    };
+                    return self
+                        .node_ways(child, node, bindings, &list.exports[at])
+                        .into_iter()
+                        .find_map(|way| {
+                            let mut attempt = bindings.clone();
+                            for (slot, bound) in way {
+                                attempt[slot] = Some(bound);
+                            }
+                            self.fixed(list, at + 1..segment.end, rest, available, &mut attempt)
+                        });
+                }
                 (Part::Child(child), Part::Child(node)) => self.node(child, node, bindings),
                 _ => false,
             };
@@ -3990,6 +4030,17 @@ mod trees {
         assert_eq!(slow.len(), 1);
     }
 
+    /// Where the fixed code after a sequence holds a node that binds a name the code reads again
+    /// itself, the code stands only where some way of binding it lets the rest of the code match
+    /// too: here `$a` binds `x` inside the first `g`, which the `g` after it is not, so the first
+    /// `g` is no place to stop, and the second still gets tried.
+    #[test]
+    fn fixed_code_that_reads_what_its_own_node_binds_stands_only_where_both_agree() {
+        let (fast, slow) = both("(D $... (g $... $a) $a $p...)", "(D x (g x x) (g x x) x x)");
+        assert_eq!(fast, slow);
+        assert_eq!(slow.len(), 1);
+    }
+
     /// A run with one choice, a sequence named twice, over a block of one repeated statement:
     /// each start tries each length, and with equal code read in constant time the work grows
     /// with the square of the block's length - four times over twice the length, not eight, as
@@ -4621,6 +4672,42 @@ mod trees {
         assert_eq!(pattern("(D (g $... $q...) $q...)").costly(), None);
     }
 
+    /// A sequence with only a repeat of a sequence after it in a node's list is pinned by the
+    /// node's end, but the repeat is as long as what it repeats, so the stop also depends on what
+    /// put that where it stands.  Here `$p...` and its repeat take whatever `$q... $... $q...`
+    /// leaves, which two stops decide, so `$a` binds as many ways as the square of the list's
+    /// length; a `where` on `$a` gathers them all from each place `$...` stops, a third place:
+    /// refused, as searching it costs the cube, eight times the work over twice the code.  With
+    /// one stop before `$p...`, `$a` binds one way for each and the search stays quadratic.
+    #[test]
+    fn a_stop_before_a_repeat_depends_on_what_the_repeat_repeats() {
+        let three = pattern("(D $q... $... $q... $p... $a $p...)");
+        assert_eq!(three.costly(), None);
+        assert!(matches!(
+            three.costly_with(&["a"]),
+            Some(Costly::ThirdPlace(_))
+        ));
+        let work = |n: usize| {
+            let (built, _) = build(&format!("(D {})", vec!["x"; n].join(" ")));
+            WORK.with(|work| work.set(0));
+            let mut reject = |_: &[NodeId]| false;
+            find_in(
+                &three,
+                &built,
+                true,
+                &["a"],
+                Some(&mut reject),
+                None,
+                &[],
+                &[],
+            );
+            WORK.with(std::cell::Cell::get)
+        };
+        let (small, large) = (work(128), work(256));
+        assert!(large > 6 * small, "{small} then {large}");
+        assert_eq!(pattern("(D $... $p... $a $p...)").costly_with(&["a"]), None);
+    }
+
     /// A node asked for its ways: each is one length of `$a`, and the one `g` needs is the
     /// longest, so every way is tried.  The work grows with the square of the arguments' number,
     /// four times over twice as many, not eight.
@@ -4858,22 +4945,32 @@ mod trees {
     /// the pattern [`filled`] with 8 and then 32 for each sequence, and the same [`spoiled`]
     /// where the pattern spells a word.  A run of statements is searched among a block's.
     fn growth_targets(text: &str) -> Vec<Arena<'static>> {
-        let target = |code: String| {
-            let code = if text.starts_with("(D ") {
-                code
-            } else {
-                format!("[{code}]")
-            };
-            build(&code).0
-        };
         let mut built: Vec<Arena<'static>> = [8, 32]
             .into_iter()
-            .map(|length| target(filled(text, length)))
+            .filter_map(|length| growth_target(text, length, false))
             .collect();
-        if let (Some(small), Some(large)) = (spoiled(text, 8), spoiled(text, 32)) {
-            built.extend([target(small), target(large)]);
+        if let (Some(small), Some(large)) =
+            (growth_target(text, 8, true), growth_target(text, 32, true))
+        {
+            built.extend([small, large]);
         }
         built
+    }
+
+    /// One of [`growth_targets`]: the pattern [`filled`] with `length` for each sequence, or
+    /// [`spoiled`] with `spoil`, which is none where the pattern spells no word.
+    fn growth_target(text: &str, length: usize, spoil: bool) -> Option<Arena<'static>> {
+        let code = if spoil {
+            spoiled(text, length)?
+        } else {
+            filled(text, length)
+        };
+        let code = if text.starts_with("(D ") {
+            code
+        } else {
+            format!("[{code}]")
+        };
+        Some(build(&code).0)
     }
 
     /// The names a `where` could test in `compiled`, alone and together: those it binds to one
@@ -4915,6 +5012,30 @@ mod trees {
         pair[1] > 32 * pair[0].max(1)
     }
 
+    /// Where `pair`, the work over the `index`th pair of [`growth_targets`] for `text`, is
+    /// [`steep`], the work over the same code four times longer again, if that is steep too:
+    /// what the growth was, for a failure to name.  Work that grows with the square can still
+    /// grow steeply between short lengths, where a search that finds its match early, or gives
+    /// up early, saves much of it, and that saving counts for less as the code grows: such a
+    /// pattern's work over its square rises towards a limit and then stays there, while work
+    /// that grows with the cube keeps growing steeply.  So a steep pair is a failure only once
+    /// the next length confirms it.
+    fn steep_growth(
+        compiled: &Pattern,
+        text: &str,
+        tested: &[&str],
+        index: usize,
+        pair: &[usize],
+    ) -> Option<String> {
+        if !steep(pair) {
+            return None;
+        }
+        let longer = growth_target(text, 128, index == 1)
+            .expect("a pair was measured, so its code can be made longer");
+        let third = work_over(compiled, &[longer], tested)[0];
+        steep(&[pair[1], third]).then(|| format!("{} then {} then {third}", pair[0], pair[1]))
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig {
             cases: 1000,
@@ -4944,14 +5065,14 @@ mod trees {
                     continue;
                 }
                 let work = work_over(&compiled, &built, tested);
-                for pair in work.chunks(2) {
+                for (index, pair) in work.chunks(2).enumerate() {
+                    let growth = steep_growth(&compiled, &text, tested, index, pair);
                     prop_assert!(
-                        !steep(pair),
-                        "{} testing {:?}: {} then {}",
+                        growth.is_none(),
+                        "{} testing {:?}: {}",
                         text,
                         tested,
-                        pair[0],
-                        pair[1]
+                        growth.unwrap_or_default()
                     );
                 }
             }
@@ -4972,7 +5093,8 @@ mod trees {
     /// pattern spells a word, searched whatever the verdict, with every way of binding the
     /// tested names rejected so that all of them are tried.  Four times the
     /// code is sixteen times the work where it grows with the square, and sixty-four with the
-    /// cube; an accepted pattern's growing more than thirty-two times fails.  This is work on
+    /// cube; an accepted pattern's growing more than thirty-two times fails, where it does so
+    /// again over code four times longer still ([`steep_growth`]).  This is work on
     /// these targets, not a bound: they are not shown to be any pattern's worst case, so a
     /// pattern that passes is not shown to be cheap everywhere.
     ///
@@ -5021,22 +5143,21 @@ mod trees {
                     }
                 };
                 let work = work_over(&compiled, &built, tested);
-                let tested = if tested.is_empty() {
+                let named = if tested.is_empty() {
                     "alone".to_owned()
                 } else {
                     tested.join(" ")
                 };
-                for pair in work.chunks(2) {
-                    if verdict == "ok" && steep(pair) {
-                        steep_found.push(format!(
-                            "{text} testing {tested}: {} then {}",
-                            pair[0], pair[1]
-                        ));
+                for (index, pair) in work.chunks(2).enumerate() {
+                    if verdict != "ok" {
+                        continue;
+                    }
+                    if let Some(growth) = steep_growth(&compiled, text, tested, index, pair) {
+                        steep_found.push(format!("{text} testing {named}: {growth}"));
                     }
                 }
                 let work: Vec<String> = work.iter().map(usize::to_string).collect();
-                write!(out, " | {tested}: {verdict} {}", work.join(" "))
-                    .expect("a string takes it");
+                write!(out, " | {named}: {verdict} {}", work.join(" ")).expect("a string takes it");
             }
             out.push('\n');
         }
