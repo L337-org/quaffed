@@ -583,8 +583,10 @@ statement for each, or the definition they decorate after them.
 | `$name...` | one or more consecutive items of one list - arguments, elements, parameters, statements - bound to `name` |
 | `$...` | one or more consecutive items of one list, bound to nothing |
 
-**A hole always matches something, never nothing.**  A hole's name is spelt as the language
-spells an identifier.
+**A hole always matches something, never nothing.**  **A hole's name is ASCII letters, digits
+and `_`, not starting with a digit**, whatever language the code is in, as a name is everywhere
+in a script: a hole is quaff's, not the language's.  `$é` is refused, exit 3, where it would be
+code, and is literal text inside a pattern's string or comment, as any `$` there is.
 
 **One hole among a list's items is one item.**  `f($x)` does not match `f(1, 2)`, `def $f($p)`
 does not match a function of two parameters, and `lambda $p: $b` does not match `lambda q, r=1:
@@ -1024,8 +1026,9 @@ layout stands instead.
 - **In a string, an f-string's or t-string's literal part, or a comment**, `$name` and `${name}`
   write the captured source text, quotes and all, as text: in a string, whatever it would
   otherwise read as its end or as code - a quote, a backslash, a line break in a one-line string,
-  a brace in an f-string - is escaped, and a note says so.  A name runs to the end of the
-  identifier, so `"$name_id"` is the name `name_id`; `"${name}_id"` separates them.  A `$`
+  a brace in an f-string - is escaped, and a note says so.  A name runs to the end of its
+  letters, digits and `_`, so `"$name_id"` is the name `name_id`; `"${name}_id"` separates them.
+  A name that runs on into a letter outside ASCII, `"$nameé"`, is refused, as `$é` is.  A `$`
   before anything but a name or a brace is text, as in `"costs $5"`, and a literal `$` before a
   name is written as Python writes it, `"\x24HOME"` or `'$' 'HOME'`.  With this file:
 

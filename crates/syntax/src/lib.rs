@@ -22,7 +22,7 @@ pub use front::{
 pub use matching::{
     Captured, Costly, Match, find, find_captured, find_where, find_where_captured, matches_at,
 };
-pub use pattern::{Hole, Pattern};
+pub use pattern::{Hole, Pattern, hole_name_len};
 
 use std::borrow::Cow;
 use std::fmt;

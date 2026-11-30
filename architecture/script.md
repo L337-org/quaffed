@@ -12,7 +12,10 @@ A double-quoted operand is text; a backticked one is a pattern in the target lan
 **Nothing inside either is escaped**: an operand that holds its own delimiter is fenced with a
 longer run of it instead.  The fencing rules are the `src/lexer.rs` module comment.
 
-**Holes in a pattern.**  `$name` binds one node, `$_` is one node bound to nothing, `$name...` a
+**Holes in a pattern.**  A hole is quaff's syntax, not the target language's, so its name is
+ASCII letters, digits and `_`, not starting with a digit, as a name is everywhere in a script,
+whatever language the pattern is in (`quaffed_syntax::hole_name_len`, which every adapter claims
+names with).  `$name` binds one node, `$_` is one node bound to nothing, `$name...` a
 sequence of one or more nodes, and `$...` such a sequence bound to nothing.  A hole never matches
 nothing.  Whether a `$name` is a hole is the target language's grammar's to decide: in code it is
 a hole, in a string literal or a comment it is text.  Where they are holes, these are refused:

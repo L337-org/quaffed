@@ -13,7 +13,7 @@
 use std::fmt::{self, Write as _};
 use std::ops::Range;
 
-use quaffed_syntax::{Arena, Builder, Costly, Hole, NodeId, Pattern};
+use quaffed_syntax::{Arena, Builder, Costly, Hole, NodeId, Pattern, hole_name_len};
 use ruff_python_parser::Mode;
 
 use crate::lists::lists;
@@ -114,6 +114,15 @@ pub enum PatternError {
         /// Where in the pattern it is.
         offset: usize,
     },
+    /// A `$` before a name with a letter outside ASCII in it, `$é` or `$aé`, where it is code.  A
+    /// hole's name is quaff's, so ASCII whatever the language ([`hole_name_len`]); Python would
+    /// read such a name as one identifier, so without this the pattern is only not Python.
+    NonAsciiName {
+        /// What was written, from `$` to the end of the identifier Python would read.
+        spelled: String,
+        /// Where in the pattern it is.
+        offset: usize,
+    },
     /// The pattern is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -203,9 +212,53 @@ impl fmt::Display for PatternError {
                  a sequence, which could bind the name in more than one way: give one of the two \
                  a name of its own"
             ),
+            PatternError::NonAsciiName { spelled, .. } => not_ascii(f, spelled),
             PatternError::TooLong(err) => err.fmt(f),
         }
     }
+}
+
+/// The message for `spelled`, a `$` before a name with a letter outside ASCII in it.
+pub(crate) fn not_ascii(f: &mut fmt::Formatter<'_>, spelled: &str) -> fmt::Result {
+    write!(
+        f,
+        "\"{spelled}\" is not a hole: a hole's name is ASCII letters, digits and \"_\", not \
+         starting with a digit, whatever language the code is in"
+    )
+}
+
+/// The length of what `text`, starting at a `$`, spells as a hole whose name has a letter outside
+/// ASCII in it, as Python would read the identifier after the `$`: `$é`, `$aé`, `${é}`.  Zero if
+/// it spells no such thing.
+pub(crate) fn non_ascii_name(text: &str) -> usize {
+    let Some(rest) = text.strip_prefix('$') else {
+        return 0;
+    };
+    let braced = rest.starts_with('{');
+    let rest = if braced { &rest[1..] } else { rest };
+    let ascii = hole_name_len(rest);
+    let mut chars = rest[ascii..].char_indices();
+    let runs_on = |c: char| {
+        !c.is_ascii()
+            && if ascii == 0 {
+                unicode_ident::is_xid_start(c)
+            } else {
+                unicode_ident::is_xid_continue(c)
+            }
+    };
+    if !chars.next().is_some_and(|(_, c)| runs_on(c)) {
+        return 0;
+    }
+    let end = rest[ascii..]
+        .char_indices()
+        .find(|(_, c)| !unicode_ident::is_xid_continue(*c))
+        .map_or(rest.len(), |(i, _)| ascii + i);
+    let end = if braced && rest[end..].starts_with('}') {
+        end + 1
+    } else {
+        end
+    };
+    1 + usize::from(braced) + end
 }
 
 /// The message of [`PatternError::SequencesTogether`] for the second sequence, `$name...`.
@@ -240,7 +293,8 @@ impl PatternError {
             | PatternError::NotInAList { offset, .. }
             | PatternError::ThirdPlace { offset, .. }
             | PatternError::InsideAName { offset, .. }
-            | PatternError::SharedWithKey { offset, .. } => Some(*offset),
+            | PatternError::SharedWithKey { offset, .. }
+            | PatternError::NonAsciiName { offset, .. } => Some(*offset),
             PatternError::NoShape
             | PatternError::Empty
             | PatternError::SeveralDecorators
@@ -278,6 +332,20 @@ pub(crate) struct Claim {
 /// If putting literal text back inside a string or comment moved a hole, which would mean the
 /// grammar let a string's content change the pattern's shape: a defect, not an input.
 pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
+    // A name outside ASCII is no hole, so it is left in the text and Python refuses the `$`
+    // before it: that is said as what it is.
+    compile(text).map_err(|err| match err {
+        PatternError::Invalid { offset, .. } if non_ascii_name(&text[offset..]) > 0 => {
+            PatternError::NonAsciiName {
+                spelled: text[offset..offset + non_ascii_name(&text[offset..])].to_owned(),
+                offset,
+            }
+        }
+        err => err,
+    })
+}
+
+fn compile(text: &str) -> Result<Pattern, PatternError> {
     let claims = claim(text);
     let placeholder = placeholder_stem(text);
     // First parse: every claim a placeholder, to learn which of them the grammar makes nodes.
@@ -641,7 +709,7 @@ fn claim(text: &str) -> Vec<Claim> {
         let name = if text[end..].starts_with("...") {
             None
         } else {
-            let length = identifier_len(&text[end..]);
+            let length = hole_name_len(&text[end..]);
             if length == 0 {
                 // Not the sigil followed by a name or `...` - a bare `$`, or `${` - so it is
                 // left for the parser, as written.
@@ -666,19 +734,6 @@ fn claim(text: &str) -> Vec<Claim> {
         at = end;
     }
     claims
-}
-
-/// The length in bytes of the Python identifier `text` starts with, by the rules Ruff's lexer
-/// uses: `_` or `XID_Start`, then `XID_Continue`.
-pub(crate) fn identifier_len(text: &str) -> usize {
-    let mut chars = text.char_indices();
-    match chars.next() {
-        Some((_, c)) if c == '_' || unicode_ident::is_xid_start(c) => {}
-        _ => return 0,
-    }
-    chars
-        .find(|(_, c)| !unicode_ident::is_xid_continue(*c))
-        .map_or(text.len(), |(i, _)| i)
 }
 
 /// A stem for placeholders that the pattern does not already contain, so a placeholder can
@@ -956,23 +1011,53 @@ mod tests {
     }
 
     #[test]
-    fn names_follow_pythons_identifiers() {
+    fn names_are_ascii_whatever_python_allows() {
+        // A hole is quaff's, so its name is ASCII though Python's identifiers need not be.
         let claims = claim("$a1 $_x $é $9 $a² $e\u{301}");
         let names: Vec<_> = claims.iter().map(|c| c.hole.name.clone()).collect();
-        // A superscript digit is not XID_Continue; a combining accent is.
         assert_eq!(
             names,
             [
                 Some("a1".into()),
                 Some("_x".into()),
-                Some("é".into()),
                 Some("a".into()),
-                Some("e\u{301}".into())
+                Some("e".into())
             ]
         );
-        assert_eq!(identifier_len("abc def"), 3);
-        assert_eq!(identifier_len("abc"), 3);
-        assert_eq!(identifier_len("1"), 0);
+    }
+
+    #[test]
+    fn a_name_outside_ascii_in_code_is_refused_as_what_it_is() {
+        for (text, spelled, offset) in [
+            ("f($é)", "$é", 2),
+            ("f(x, $aé)", "$aé", 5),
+            ("f($e\u{301})", "$e\u{301}", 2),
+        ] {
+            let err = compile_pattern(text).unwrap_err();
+            assert_eq!(
+                err,
+                PatternError::NonAsciiName {
+                    spelled: spelled.into(),
+                    offset
+                },
+                "{text:?}"
+            );
+            assert_eq!(err.offset(), Some(offset));
+            assert!(
+                err.to_string()
+                    .ends_with("is not a hole: a hole's name is ASCII letters, digits and \"_\", not starting with a digit, whatever language the code is in"),
+                "{err}"
+            );
+        }
+        // In a string it is literal text, as any `$` there is.
+        assert_eq!(holes(&compiled("f(\"$é\")")), Vec::<String>::new());
+        // A `$` before what is no name at all is still only not Python.
+        assert!(matches!(
+            compile_pattern("f($9)"),
+            Err(PatternError::Invalid { .. })
+        ));
+        assert_eq!(non_ascii_name("$² x"), 0);
+        assert_eq!(non_ascii_name("${é}"), "${é}".len());
     }
 
     #[test]

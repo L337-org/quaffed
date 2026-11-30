@@ -5,6 +5,23 @@
 
 use crate::{Arena, NodeId};
 
+/// The length in bytes of the hole name `text` starts with, or 0 if it starts with none.  A
+/// hole is quaff's, not the edited language's, so its name follows one rule whatever language a
+/// pattern is in, the rule a script's `$name` follows everywhere else: ASCII letters, digits and
+/// `_`, not starting with a digit.
+#[must_use]
+pub fn hole_name_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    match bytes.first() {
+        Some(c) if c.is_ascii_alphabetic() || *c == b'_' => {}
+        _ => return 0,
+    }
+    bytes
+        .iter()
+        .position(|c| !c.is_ascii_alphanumeric() && *c != b'_')
+        .unwrap_or(bytes.len())
+}
+
 /// One hole in a pattern: what it binds, and whether it stands for one node or a sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hole {

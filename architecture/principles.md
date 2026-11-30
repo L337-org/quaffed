@@ -121,8 +121,9 @@ named nothing.  Exit 2: a count the script asserted does not hold.
   consequence, and is reported when used.
 - The command set only grows; what this build lacks is refused, never parsed and ignored.
 - Nothing inside an operand is escaped; markers sit outside the delimiters.
-- The script language is the same for every target language; only a backticked pattern is in the
-  target's syntax.
+- **The script language is the same for every target language.**  Only the code in a backticked
+  pattern or rewrite is in the target's syntax; the holes in it are quaff's, spelt the same
+  whatever the target language, their names included.
 - The command line is a shorthand for the language, not a second language.
 - Degrade in capability, never in honesty; never fall back silently from structure to text.
 - The same command gives the same answer on every machine.

@@ -84,7 +84,12 @@ refusals.  A change must keep:
   decide, since comments are not in the arena.
 - **`${name}` is accepted in code** too, though a name there cannot run into text, so that one
   spelling means one thing everywhere.
-- **A name runs to the end of the identifier, whatever is bound.**  Not the longest bound name,
+- **A `$` before a name with a letter outside ASCII is refused** (`non_ascii_name`), in a
+  pattern where Python reads it as code and in a template wherever it stands, rather than left as
+  text Python then refuses at the `$`: a hole's name is ASCII (`script.md`), and Python would
+  read `$aé` as one identifier.
+- **A name runs to the end of its letters, digits and `_`, whatever is bound**, and one that runs
+  on into a letter outside ASCII is refused, as above.  Not the longest bound name,
   because then a typo or a forgotten binding would write something silently.
 - **Anything else after a `$` that is a name or a brace is an error**, never literal text, so that
   a value filter can be added later without changing what any working script means.

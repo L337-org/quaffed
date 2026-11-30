@@ -17,14 +17,14 @@
 
 use std::fmt;
 
-use quaffed_syntax::{Arena, Hole, ParseError, Pattern, Rewrite, Site};
+use quaffed_syntax::{Arena, Hole, ParseError, Pattern, Rewrite, Site, hole_name_len};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::Ranged;
 
 use crate::pattern::{
-    Claim, DECORATED, identifier_len, node_spanning, parse_as, parse_either, placeholder_stem,
-    starred_where_refused,
+    Claim, DECORATED, node_spanning, non_ascii_name, not_ascii, parse_as, parse_either,
+    placeholder_stem, starred_where_refused,
 };
 
 /// Why a rewrite template could not be compiled.  Each that has a place carries it as a byte
@@ -79,6 +79,15 @@ pub enum RewriteError {
         /// Where.
         offset: usize,
     },
+    /// A `$` before a name with a letter outside ASCII in it, `$é` or `$aé`, wherever it stands:
+    /// a hole's name is ASCII whatever the language, and such a `$` is no more text than one
+    /// before an ASCII name is.
+    NonAsciiName {
+        /// What was written, from `$` to the end of the identifier Python would read.
+        spelled: String,
+        /// Where.
+        offset: usize,
+    },
     /// The template is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -93,7 +102,8 @@ impl RewriteError {
             | RewriteError::NotAName { offset, .. }
             | RewriteError::BindsNothing { offset, .. }
             | RewriteError::MixedHole { offset, .. }
-            | RewriteError::InsideAName { offset, .. } => Some(*offset),
+            | RewriteError::InsideAName { offset, .. }
+            | RewriteError::NonAsciiName { offset, .. } => Some(*offset),
             RewriteError::TooLong(_) => None,
         }
     }
@@ -139,6 +149,7 @@ impl fmt::Display for RewriteError {
                 "\"{spelled}\" stands inside a name Python reads as one, so it cannot be written \
                  back there: a hole can stand for a whole name, but not for part of one"
             ),
+            RewriteError::NonAsciiName { spelled, .. } => not_ascii(f, spelled),
             RewriteError::TooLong(err) => err.fmt(f),
         }
     }
@@ -346,8 +357,15 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
     while let Some(found) = text[at..].find('$') {
         let start = at + found;
         let after = start + 1;
+        let foreign = non_ascii_name(&text[start..]);
+        if foreign > 0 {
+            return Err(RewriteError::NonAsciiName {
+                spelled: text[start..start + foreign].to_owned(),
+                offset: start,
+            });
+        }
         if text[after..].starts_with('{') {
-            let length = identifier_len(&text[after + 1..]);
+            let length = hole_name_len(&text[after + 1..]);
             let close = after + 1 + length;
             if length == 0 || !text[close..].starts_with('}') {
                 let line_end = text[after..].find('\n').map_or(text.len(), |i| after + i);
@@ -388,7 +406,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
             at = after + 3;
             continue;
         }
-        let length = identifier_len(&text[after..]);
+        let length = hole_name_len(&text[after..]);
         if length == 0 {
             // A bare `$`, or one before something that is neither a name nor a brace: text.
             at = after;
@@ -643,6 +661,24 @@ mod tests {
             refused("call(${a}_b)"),
             RewriteError::InsideAName { .. }
         ));
+    }
+
+    #[test]
+    fn a_name_outside_ascii_is_refused_in_code_and_in_a_string() {
+        for (text, spelled) in [
+            ("g($é)", "$é"),
+            ("g(\"$é\")", "$é"),
+            ("g(\"$aé\")", "$aé"),
+            ("g(\"${é}\")", "${é}"),
+        ] {
+            assert!(
+                matches!(
+                    refused(text),
+                    RewriteError::NonAsciiName { spelled: found, offset: _ } if found == spelled
+                ),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]
