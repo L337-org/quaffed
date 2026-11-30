@@ -4,62 +4,40 @@ How the verification tools are pinned and installed, locally and in CI.
 
 ## The tool manifest
 
-Verification tools installed with `cargo install` are not pinned by `Cargo.lock`, so every one is
-pinned in **`tools.toml`**, and **`scripts/install-tools`** is the one way to install one, locally
-and in CI.  No workflow names a tool version.
+`cargo install` tools are not pinned by `Cargo.lock`, so every one is pinned to an exact version in
+**`tools.toml`**, and **`scripts/install-tools`** is the one way to install one, locally and in
+CI.  No workflow names a tool version.  The manifest's and the script's comments describe the
+format, the sections and the options.
 
-```toml
-[cargo-install]
-cargo-insta = "X.Y.Z"           # crate = exact version
-
-[toolchain]
-nightly-coverage = "nightly-YYYY-MM-DD"
-
-[toolchain-components]
-nightly-coverage = "llvm-tools-preview"
-```
-
-**The format is a strict subset of TOML**, so a shell script can read it without a parser; a line
-outside it, a trailing comment included, is an error, because a half-understood manifest would
-install something else.  Entries are keyed by crate, not command (`flamegraph` provides
-`cargo flamegraph`).
-
-Not in the manifest: test libraries, which are `=`-pinned dependencies; operating-system packages
-such as Valgrind; and a nightly that can be scoped by directory, which that directory's
-`rust-toolchain.toml` pins.  `[toolchain]` is for one that cannot, such as coverage's.
-
-## Installing
-
-```bash
-scripts/install-tools cargo-insta nightly-coverage   # the named entries
-scripts/install-tools --cargo                        # every [cargo-install] entry
-scripts/install-tools --all                          # everything, toolchains included
-scripts/install-tools --list                         # the manifest as the script reads it
-```
-
-It installs `=X.Y.Z`, since a bare version would take a newer release, builds with the pinned
-toolchain, and needs rustup for toolchains.  Any failure stops it, naming the tool and version,
-because a job without its tool could still pass.
+- **The format is a strict subset of TOML**, so a shell script reads it without a parser.  Any
+  line outside it, a trailing comment included, is an error, because a half-understood manifest
+  would install something else.
+- **Entries are keyed by crate, not command.**
+- **Not in the manifest:** test libraries, which are `=`-pinned dependencies; operating-system
+  packages such as Valgrind; and a nightly that can be scoped by directory, which that
+  directory's `rust-toolchain.toml` pins.  `[toolchain]` is for one that cannot, such as
+  coverage's.
+- Run from the repository, the script builds with the pinned toolchain.
 
 ## In CI
 
-A job installs only what it uses, with `./.github/actions/install-tools` (`tools:` names them),
-which caches `~/.quaffed-tools` keyed on `tools.toml`.  The **Verification tools install** job
-installs every `[cargo-install]` entry and checks each version, so a bad pin fails on the pull
-request that introduces it.
-
-**Packages from apt go through the organisation's shared `apt-install` action**, in
-`L337-org/github-workflows`, so that every repository installs from apt the same way; what it does,
-and why, is in that repository's README.
+- **A job installs only what it uses**, with `./.github/actions/install-tools`.
+- The **Verification tools install** job installs every `[cargo-install]` entry and checks each
+  version, so a bad pin fails on the pull request that introduces it.
+- **Packages from apt go through the organisation's shared `apt-install` action**, in
+  `L337-org/github-workflows`, so every repository installs from apt the same way; that
+  repository's README says what it does and why.
 
 ## What the tests enforce
 
-`crates/quaffed/tests/tool_manifest.rs`, in the ordinary run: the manifest is well formed; the
-script reads it exactly as the test does; no workflow or local action installs a tool another way,
-names a toolchain or a manifest tool's version, or installs from apt except through the shared
-`apt-install`; and
-`gungraun-runner` and `gungraun` are pinned to one version, because gungraun refuses a mismatched
-runner.  The script is tested under macOS's bash 3.2, the oldest it supports.
+`tool_manifest`, in the ordinary run:
+
+- the manifest is well formed, and the script reads it exactly as the test does;
+- no workflow or local action installs a tool another way, names a toolchain or a manifest tool's
+  version, or installs from apt except through `apt-install`;
+- `gungraun-runner` and `gungraun` are pinned to one version, because gungraun refuses a
+  mismatched runner;
+- the script runs under macOS's bash 3.2, the oldest it supports.
 
 **These tests are Unix-only.**  When Windows joins the test matrix, how tools install there needs
 deciding, rather than these tests being compiled out, which would pass having checked nothing.
@@ -74,4 +52,4 @@ deciding, rather than these tests being compiled out, which would pass having ch
 4. In the job that uses it, install it with `./.github/actions/install-tools`, naming only what
    that job uses.
 5. Run `cargo test --locked --test tool_manifest`.
-6. A new CI job is a new required status check: see `workspace.md`.
+6. A new CI job must be a required status check: see `workspace.md`.

@@ -27,61 +27,39 @@ cargo flamegraph --profile profiling --bin quaff -o target/flamegraph.svg \
 
 ## The budgets
 
-The work the shipped build does over the synthetic corpus is measured against budgets on every
-pull request, by the **Budgets** job in `premerge.yaml`.  **A budget exceeded is reported, not
-failed**, because a feature that moves a budget would otherwise need a round of CI to set the
-new limit before the change could be judged.  The job warns, and its summary names the budget and
-the limit to set.  Anything that could not be measured still fails.  Making an exceeded budget
-fail the job again is the owner's decision.  **Nothing is timed**: hosted runners vary in speed,
-so a time budget fails on noise; each budget counts something the runner's speed cannot move.
+The **Budgets** job in `premerge.yaml` runs `scripts/budgets` on every pull request: the work the
+shipped build does over the synthetic corpus, against the limits in `budgets.toml`.  How it
+measures, the scenarios, their `-j 4` and scratch paths, and the margins are in the script's
+header and comments; what each budget means is in `budgets.toml`'s header.
 
-**Accepted limitation:** a pull request that exceeds a budget can merge without setting the
-limit.  Every later pull request's job then warns about a move it did not make, until a pull
-request sets the limit by the checklist below; its summary's *Limit to set* is still right for
-that.
-
-- **What is measured** is the amd64 musl binary built with the `profiling` profile, on the
-  runner image `runs-on:` names, not `ubuntu-latest`, because Valgrind comes from the image and
-  its version moves the counts.
-- **Every scenario runs with `-j 4`**, a limit of four threads, not one per core.  Each thread
-  costs the allocator a heap of its own, so with no `-j` a run with work enough to share would
-  follow the runner's core count, which its image does not fix.  Under a fixed limit the number
-  of threads follows from the files alone.  The synthetic corpus is too little work to share, so
-  every scenario over it runs on one thread, as a small project's run does; `large`, a
-  structural search of many copies of it, has work enough for all four, and holds what searching
-  on several threads costs.  A run with no `-j`, which asks the system for the core count, is
-  held by the tests instead.
-
-  **Accepted limitation:** a scenario that searches files on threads varies from run to run by
-  more than its margin allows, most likely because which thread takes which file, and so how
-  each thread's heap grows, is not the same twice; that is not confirmed.  A pull request can
-  be reported over a limit it did not move, so read the judged run's spread in the summary
-  before reading a change into it.
-- **The scenarios are `SCENARIOS` in `scripts/budgets`**, each in a scratch copy of the synthetic
-  corpus, always under `/tmp` at the same depth, because a deeper path executes more instructions.
-  A scenario that edits gets a fresh copy, at the same path, before each run of quaff.  Every
-  copy is made before the first run and left until its files' newest timestamp is older than the
-  window in which quaff reads a file's bytes again before writing over it (`RACY` in
-  `crates/quaffed/src/identity.rs`, which the harness reads from there, failing as unmeasured if
-  it cannot), so the job waits once, a few seconds, however many runs edit.
-  A file changed within that window is read a second time, which is right, but the budgets
-  measure an edit of files nobody else is editing.
-- **The limits are `budgets.toml`**: `instructions` (Callgrind) and `peak_memory_kib` (GNU time)
-  with a margin from `MARGINS`, and `paths_opened`, `bytes_read`, `paths_written` and
-  `threads_started` (strace) exactly, since a change in any is a change in behaviour.  How many
-  threads a run starts is decided by its files and its limit, never by the machine, so a moved
-  count is the rule for searching files at once choosing differently, and the first thing to
-  rule out when instructions or memory move on a scenario that searches on threads.  No path in
-  the project may be opened to read twice, or to write more than twice - an edited file is opened
-  once to read, and to write once to check it can be and once to write it - and nothing outside
-  it but what `[outside]` allows, each with its reason.
-- **Each scenario runs `--repeat` times** and is judged on its worst run; the file access must be
-  identical every time.  Anything that could not be measured fails, never passes.
+- **Nothing is timed**: hosted runners vary in speed, so a time budget fails on noise.  Each
+  budget counts something the runner's speed cannot move.
+- **A budget exceeded is reported, not failed**, because otherwise a feature that moves a budget
+  would need a round of CI to set the new limit before the change could be judged.  The job
+  warns, and its summary names the budget and the *Limit to set*.  Anything that could not be
+  measured still fails.  Making an exceeded budget fail the job again is the owner's decision.
+- **The file counts and threads are exact**, since a change in any is a change in behaviour.  No
+  path in the project may be opened to read twice, or to write more than twice (an edit opens a
+  file once to check it can be written, once to write it), and nothing outside it but what
+  `[outside]` allows, each with its reason.
+- **The thread count is decided by the files and `-j`, never by the machine**, so a moved count
+  means the rule for searching files at once chose differently.  Rule it out first when
+  instructions or memory move on a scenario that searches on threads.  A run with no `-j`, which
+  asks the system for the core count, is held by the tests, not the budgets.
 - **Every run's traces are kept** in the job's `budgets` artefact: what a reviewer reads to judge
   whether a moved budget is still correct behaviour.
+- **The guard has a negative test on every run**: the job fails unless `scripts/budgets` fails on
+  each broken copy `scripts/break-budgets` builds, naming the budget that guards it.
 
-**The guard has a negative test on every run**: the job fails unless `scripts/budgets` fails on
-each broken copy `scripts/break-budgets` builds, naming the budget that guards it.
+**Accepted limitations:**
+
+- A pull request that exceeds a budget can merge without setting the limit.  Every later pull
+  request then warns about a move it did not make, until one sets the limit by the checklist
+  below; its summary's *Limit to set* is still right for that.
+- A scenario that searches files on threads varies from run to run by more than its margin
+  allows, most likely because which thread takes which file, and so how each thread's heap grows,
+  differs; that is not confirmed.  A pull request can be reported over a limit it did not move,
+  so read the judged run's spread in the summary before reading a change into it.
 
 Locally it needs amd64 Linux with Valgrind, strace, GNU time and the musl target; elsewhere, a
 container of the job's image:
@@ -120,31 +98,24 @@ agreed to be correct.
 ## The benchmarks
 
 The benchmarks hold the Python front end and the matcher, the parts most likely to grow, closer
-than the budgets.  `.github/workflows/benchmarks.yaml` counts instructions with gungraun under
-Callgrind on every pull request, on amd64 and arm64.
+than the budgets.  `.github/workflows/benchmarks.yaml` counts instructions in
+`crates/python/benches/front_end.rs` with gungraun under Callgrind, on amd64 and arm64, against
+main counted in the same job.  The workflow's header says how and why; `scripts/benchmark-gate`
+holds the rules and its refusals.
 
-- **What is counted is `crates/python/benches/front_end.rs`**, over the synthetic corpus only:
-  the front end's stages, each named in its `library_benchmark_group!`.  The rewrite engine
-  itself is in the `quaff` binary, so the budgets' editing scenarios (`SCENARIOS` in
-  `scripts/budgets`) count it.
-  Everything else is setup, which gungraun does not count, and each benchmark hands its input
-  back so that freeing it is not counted.
-- **They build with the `benchmarks` profile**: the shipped optimisation with symbols but **no
-  debug information**, because with any, line tables included, some counts on arm64 collapse to a
-  fraction of the work.  `LEAST_COUNT` in `scripts/benchmark-gate` refuses such a count.
-- **Main is counted in the same job**, at the merge's first parent, because a count moves with the
-  runner image and Valgrind; each architecture is compared with itself, and each tree uses the
-  runner version its own `tools.toml` pins.
-- **A rise is an alert, not a gate**: a benchmark more than `RULE_PERCENT` above main is flagged in
-  the summary and as a warning, and the job passes; the reviewer judges it.
-- **The arena's budget**: building the arena may cost at most `ARENA_BUDGET_PERCENT` of Ruff's
-  parse, or the job fails, so that a slower arena cannot hide inside a faster parse.
-- **A gate that could not compare has not passed**: the refusals are in `scripts/benchmark-gate`,
-  and fail the job as not evaluated.
+- **Synthetic corpus only.**  The rewrite engine itself is in the `quaff` binary, so the budgets'
+  editing scenarios count it.
+- **A rise is an alert, not a gate**: the job passes and the reviewer judges it.  Changing
+  `RULE_PERCENT`, or making a rise fail the job, is the owner's decision.
+- **The arena's budget fails the job**, so that a slower arena cannot hide inside a faster parse.
+- **The `benchmarks` profile has no debug information**, line tables included: with any, some
+  counts on arm64 collapse to a fraction of the work.  `LEAST_COUNT` in `scripts/benchmark-gate`
+  refuses such a count.
+- **A gate that could not compare has not passed**, and fails the job as not evaluated.
 - **Whether the jobs are required checks** is in `workspace.md`.
-
-**The gate has a negative test on every run**, on amd64: the job fails unless the matcher slowed
-by `scripts/break-benchmarks` raises an alert and passes, and the arena slowed fails the budget.
+- **The gate has a negative test on every run**, on amd64: the job fails unless the matcher
+  slowed by `scripts/break-benchmarks` raises an alert and passes, and the arena slowed fails the
+  budget.
 
 Locally they need Linux with Valgrind and gungraun's runner at the pinned version; elsewhere:
 
@@ -186,34 +157,32 @@ only with another made in the same container.
 
 ## Recording to InfluxDB
 
-After each merge to main, the budgets and the benchmarks are posted to InfluxDB, so their trend
-can be followed; nothing gates on what is recorded.
+After each merge to main, the budgets and the benchmarks are posted to InfluxDB so their trend
+can be followed; nothing gates on what is recorded.  `scripts/record-measurements` and the
+comments in `record-measurements.yaml` and `catch-up-measurements.yaml` say how posting, keeping
+and catching up work.
 
-- **The measuring jobs write the points**, as InfluxDB line protocol, with
-  `scripts/record-measurements budgets` and `benchmarks`, because only they know the runner they
-  measured on.  They write them on pull requests too, so a change that breaks them fails before
-  it merges.  The benchmarks also run on a merge to main, counting only the merged commit.
-- **`.github/workflows/record-measurements.yaml` posts them**, once a merge's measuring workflows
-  finish, and it and the daily `catch-up-measurements.yaml` are the only workflows given the
-  secrets `QUAFFED_INFLUX_URL`, `QUAFFED_INFLUX_USER` and `QUAFFED_INFLUX_PASSWORD`.  Any run that
-  is not a push to main in this repository, a fork's included, skips its job before it starts.
-  No merge's run is cancelled by a later one, so every merge is measured.
-- **What is recorded**: `quaffed_budget`, one point per scenario, and `quaffed_benchmark`, one per
-  benchmark and architecture with Callgrind's counts under Callgrind's own names.  Tags are what a
-  dashboard groups by - `scenario`, or `benchmark` and `function`, then `arch`, `os` and
-  `runner_image` - and the commit is a field, so the series do not multiply with every commit.
-  Each point carries the time it was measured.  A new figure is a new field and a new
-  architecture a new tag value, so neither changes what is already there.
-- **What could not be posted is kept**, as the run's `unrecorded-measurements` artefact, for the
-  `retention-days` the workflow sets; every later run, after posting its own, and the daily
-  `catch-up-measurements.yaml` post it and then delete it.  Only an artefact a Record measurements
-  run left is posted, since any pull request's run can upload one of that name.  The daily one is
-  a workflow of its own, re-enabled by every merge's run, because GitHub disables a scheduled
-  workflow after 60 days without activity; `record-measurements.yaml`'s enable step names each
-  scheduled workflow it keeps alive.  A point posted twice is
-  the same point, so posting again is safe.  What InfluxDB refuses as malformed is kept as
-  `rejected-measurements` and never posted again.  A failed run is posted to Slack, and its job
-  summary says how to post by hand.
+- **The measuring jobs write the points** (`scripts/record-measurements budgets` and
+  `benchmarks`), because only they know the runner they measured on.  They write them on pull
+  requests too, so a change that breaks them fails before it merges.
+- **Only `record-measurements.yaml` and `catch-up-measurements.yaml` get the InfluxDB secrets**,
+  and both skip anything but a push to main in this repository, a fork's run included.  No
+  merge's measuring run is cancelled by a later one, so every merge is measured.
+- **What is recorded**: `quaffed_budget`, one point per scenario, and `quaffed_benchmark`, one
+  per benchmark and architecture with Callgrind's counts under Callgrind's own names.  Tags are
+  what a dashboard groups by - `scenario`, or `benchmark` and `function`, then `arch`, `os` and
+  `runner_image` - and the commit is a field, so the series do not multiply with every commit.  A
+  new figure is a new field and a new architecture a new tag value, so neither changes what is
+  already there.
+- **Nothing measured is lost to a failed post**: what could not be posted is kept as the
+  `unrecorded-measurements` artefact and posted by a later run or the daily catch-up; what
+  InfluxDB refuses as malformed is kept as `rejected-measurements` and never posted again.  Only
+  an artefact a Record measurements run left is posted, since any pull request's run can upload
+  one of that name.  Posting twice is safe.
+- **The catch-up is a workflow of its own** because GitHub disables a scheduled workflow after a
+  spell without activity; every merge's run re-enables each scheduled workflow its enable step
+  names.
+- **A failed run is posted to Slack**, and its job summary says how to post by hand.
 
 ### Checklist: recording a new figure
 
