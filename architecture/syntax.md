@@ -95,7 +95,8 @@ its compiler:
   as the matcher makes them: each depends on some of the places a search can go more than one
   way, a sequence's stop or where a run of statements starts, and a pattern is refused where a
   state depends on more than two.  It follows the matcher's own shortcuts: a node matches its
-  whole list, so a sequence with nothing free after it ends where the node does; a plain search
+  whole list, so a sequence with nothing free after it ends where the node does, less what the
+  sequences after it repeat, and so depends on what put those where they stand; a plain search
   settles a sequence nothing reads at the first place the code after it stands; and a `where`
   carries every way of binding what it tests.  Two sequences standing together in a run of
   statements are refused too, since nothing settles how the statements divide between them; a
