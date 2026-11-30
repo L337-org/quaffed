@@ -592,7 +592,7 @@ q`; `lambda $p...: $b` matches both.
 
 **A sequence hole stands only as items of a list.**  Which places are lists is the language's.
 In Python they are a block's statements, a call's arguments, the parameters on one side of a `/`
-or a `*`, the elements of a list, tuple or set, an assignment's targets, a `del`'s targets, an
+or a `*`, the elements of a list, tuple or set, a dict's entries, an assignment's targets, a `del`'s targets, an
 import's names, a `global`'s or `nonlocal`'s names, a `with`'s items, the operands of one `and`
 or `or`, the operands of a comparison, a comprehension clause's `if` conditions, type
 parameters, and the parts of a sequence, class or alternative pattern in a `case`.  Where the
@@ -682,6 +682,39 @@ from inside a function keeps its indentation, which Python refuses at the start 
 does quaff:
 `-p '    f($x)'` is refused with `Unexpected indentation`.  Take the indentation off; a pattern
 matches the same code at any depth.
+
+### Items found by their name
+
+**An item whose place means nothing is found by its name, wherever it stands.**  Where a
+language gives an item's place among its neighbours no meaning, such as a keyword argument in a
+Python call, a pattern that writes the item's name finds it in any place, and the pattern's other
+items match what is left, in order.  So a sequence on either side of it takes the rest:
+
+```
+$ quaff -p 'lookup(default=$d, $...)' src/app.py
+src/app.py:16:12-17:32: lookup(request.args["id"], default=None,)
+```
+
+`lookup($..., default=$d)` means the same, and `f(a=$x, b=$y)` matches `f(b=2, a=1)`.  Every
+item is still spelt, by a hole if nothing else: `f(a=$x)` does not match `f(a=1, b=2)`, and a
+sequence still takes one item or more, so `f($..., a=$x)` does not match `f(a=1)`.  An item whose
+name is a hole, `f($k=1)`, could be any item, so it keeps its place.  Which items each language
+finds by their name is listed under [Which files](#which-files).
+
+**An item found by its name divides nothing**, since it is not where it is written, so two
+sequences with only such items between them stand together, and are refused, exit 3:
+
+```
+$ quaff -p 'lookup($a..., default=$d, $b...)' src/app.py
+quaff: -p, at character 27: "$b..." stands with another sequence in the same list, since what is between them is found by its key wherever it stands, as a keyword argument with its name written is, and so divides nothing: use one sequence, as in "f($..., key=$v)", which finds the key in any place
+[exit 3]
+```
+
+**A name used in an item found by its name that holds a sequence may not be used in an item
+before it** in the same list, such as `g([$a...], k=[$a...])`, refused, exit 3.  The item found
+by its name is matched first, and the sequence in it could bind the name in more than one way,
+which the search would not try again for the items before it.  Give one of the two a name of its
+own.
 
 ### What takes no part in a match
 
@@ -857,6 +890,20 @@ A file in one of these has structural support.
   byte its encoding does not have.  Nor, to quaff, can one in an encoding Python reads and quaff
   does not, such as GBK.  Either refuses a structural search, as above.
 
+**A dict's entries are a list**, each `key: value` or `**mapping` one entry, so a hole can stand
+for an entry and a sequence for several: `{"k": $v, $...}` matches a dict whose first entry has
+the key `"k"`, `{$..., "k": $v, $...}` one where it stands between others, and `{$e, "k": $v}`
+one of two entries ending with it.  Python keeps a dict's order, so its entries match in order
+and are not found by their keys: finding `"k"` wherever it stands takes four statements, first,
+between, last and alone: `{"k": $v, $...}`, `{$..., "k": $v, $...}`, `{$..., "k": $v}` and
+`{"k": $v}`.  A hole alone in braces, `{$e}`, is a set of one element, as Python reads `{x}`.
+
+**A keyword argument with its name written is found by its name**, wherever it stands among a
+call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a
+positional argument after a keyword argument, but a pattern may put a hole there, since a hole
+stands for arguments of any kind: `f(a=1, $x)` matches `f(b=2, a=1)`.  A keyword argument whose
+name is a hole, `$k=1`, and an unpacked mapping, `**kwargs`, keep their places.
+
 **In Python, what Python's own tree of the code does not record takes no part in a match:**
 
 **A trailing comma before a closing bracket**, the one formatters add when they split a call
@@ -1000,6 +1047,47 @@ layout stands instead.
 
   Inside braces only a bound name may stand, so `${name|upper}` is refused as a value filter
   this build does not have, exit 5.
+- **A sequence around an item found by its name writes the items it took, without that item**,
+  and without what separated it from the item before, since the item was found wherever it
+  stood.  The rewrite writes the found item where the template puts it.  With this file:
+
+  ```python
+  # calls.py
+  run(cmd, timeout=5, check=True)
+  run(cmd, check=True)
+  ```
+
+  <!-- check: with calls.py; then calls.py -->
+  ```
+  $ quaff -e 'replace `run($args..., timeout=$t)` with `run($args..., timeout=10)` expect 1'
+  calls.py:1:1-1:31: run(cmd, timeout=5, check=True)
+  quaff: replaced 1 match in 1 file
+  [exit 0]
+  ```
+
+  leaves:
+
+  ```python
+  # calls.py
+  run(cmd, check=True, timeout=10)
+  run(cmd, check=True)
+  ```
+
+  A template may put a hole after a keyword argument, or among a dict's entries, as a pattern
+  may, and the edit is refused only where what it writes is not Python.  Here it would write
+  `cmd`, a positional argument, after `check=True`:
+
+  <!-- check: with calls.py -->
+  ```
+  $ quaff -e 'replace `run($args..., check=$c)` with `run(check=$c, $args...)` expect 2'
+  quaff: refused: the edit would leave 1 file that parses unparseable, so nothing was written:
+    "calls.py": line 1, column 17: Positional argument cannot follow keyword argument; changed by the replace at -e expression 1, at character 1
+  Change the replacement so that the file still parses, or leave it out of the statement: with `in`, with `where not FILE matches`, such as where not FILE matches "calls.py", or with a narrower scope on the command line
+  [exit 9]
+  ```
+
+  A comment in what the sequence left out is in no capture, and refuses the edit as any such
+  comment does.
 - **Indentation is derived, never written.**  A template's later lines take the indentation of the
   block the match is in, in the file's own indent unit; captured statements moved to another
   depth are shifted with them, except the lines of a multi-line string, which are part of its
@@ -1454,8 +1542,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   round a Python `from` import's names, is kept round the same items, and any other comment in no
   capture refuses the edit.  A rewrite with no code is the exception: it
   [deletes](#deleting-code), and every comment inside the match goes with it.  A sequence hole
-  captures everything between its first node and its last, and the whole of any bracket that only
-  wraps one of them.
+  captures everything between its first node and its last, and the whole of any bracket that
+  only wraps one of them, except an item found by its name and what separated it from the item
+  before.
 - **A trailing comma and a semicolon between statements are layout**, so `f($a, $b)` matches a
   call a formatter has split over lines and ended with a comma.
 - **Implicitly concatenated plain strings are joined, but f-strings are not**: `"abc"` matches
@@ -1489,7 +1578,17 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   matches `x < y == z`, taking `==` into `$b...`, and `$a + $b...` is refused.
 - **Two sequences may not stand together in any list** - statements, arguments, elements,
   parameters - since nothing says how many items each takes: `f($a..., $b...)` is refused, and
-  `f($a..., x, $b...)` is fine.
+  `f($a..., x, $b...)` is fine.  An item found by its name divides nothing, so
+  `f($a..., k=$v, $b...)` is refused too: `f($..., k=$v)` finds `k` in any place.
+- **Where the code repeats a name, an item found by that name may meet any of the items with
+  it**, though Python refuses to run such code: `f(a=2, $x)` matches `f(a=1, a=2)`.  Every item
+  is still spelt, so `f(a=2)` does not.  The ways of meeting the repeats multiply, so such code
+  costs more to search than any other.
+- **A name used twice compares items found by their names in any order** inside what it holds, so
+  `g($x, $x)` matches `g(f(a=1, b=2), f(b=2, a=1))`.  **A sequence used twice compares its own
+  items in the order written**, so `f($s...) + g($s...)` does not match
+  `f(a=1, b=2) + g(b=2, a=1)`: comparing a sequence in any order would make some searches grow
+  with the cube of the code's length.
 - **A search may depend on at most two places at once where it can go more than one way** - where a
   sequence stops, or where a run of statements starts.  Matching patterns with names used more than
   once is, in general, a problem no algorithm solves quickly, so the pattern is refused where its
@@ -1502,8 +1601,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
 - **A file with structural support that quaff cannot parse stops a structural search** (exit 9),
   including one its language refuses to read, and a Python file in an encoding Python reads and
   quaff does not, such as GBK.
-  A textual query alone still searches it, but one in the same run as a structural pattern is
-  stopped with it.
+  A textual query alone still searches a file quaff cannot parse.  No search reads a file its
+  language refuses to read: a note names it.  A textual query in the same run as a structural
+  pattern is stopped with the structural search.
 - **A Python file with no coding line is UTF-8 to a structural search, whatever `.editorconfig`
   or git attributes say**, since that is how Python reads it.  A textual search follows those
   declarations, as listed under [Encodings](#encodings), so with `charset = latin1` for `*.py`,

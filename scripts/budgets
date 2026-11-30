@@ -13,9 +13,9 @@ Instructions and memory are held to a limit with a margin, since they move sligh
 operating system image and the Valgrind version.  The files are held exactly: how many paths in
 the project are opened to read, how many bytes are read from them and how many paths are opened
 to write must equal budgets.toml, no path in the project may be opened to read twice or to
-write twice, and nothing outside the project may be opened but what budgets.toml allows.  So are
-the threads: how many quaff starts besides its own must equal budgets.toml, since how many files
-it searches at once is decided by the files and the limit, not by the machine.
+write more than twice, and nothing outside the project may be opened but what budgets.toml
+allows.  So are the threads: how many quaff starts besides its own must equal budgets.toml, since
+how many files it searches at once is decided by the files and the limit, not by the machine.
 architecture/performance.md has the reasoning and how to change a limit.
 
     scripts/budgets BINARY [--repeat N] [--out DIR] [--env NAME=VALUE ...] [--scenario NAME ...]

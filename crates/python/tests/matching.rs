@@ -451,7 +451,7 @@ fn a_sequence_at_the_edge_of_statements_is_refused_rather_than_taking_the_block(
 fn a_run_whose_search_would_grow_faster_than_quadratic_is_refused() {
     // Two sequences together: nothing settles how many statements each takes.
     match compile_pattern("w()\n$a...\n$b...\nx()\n") {
-        Err(PatternError::SequencesTogether { name, offset }) => {
+        Err(PatternError::SequencesTogether { name, offset, .. }) => {
             assert_eq!((name.as_deref(), offset), (Some("b"), 10));
         }
         other => panic!("{other:?}"),
@@ -928,4 +928,211 @@ fn several_decorators_alone_are_refused_and_an_error_is_the_patterns_own() {
     assert_eq!(err.offset(), Some(1));
     let err = compile_pattern("@a\nx = 1").unwrap_err();
     assert!(matches!(err, PatternError::Invalid { .. }), "{err:?}");
+}
+
+#[test]
+fn a_keyword_argument_with_its_name_written_is_found_wherever_it_stands() {
+    let source =
+        "run(cmd, timeout=5)\nrun(cmd, check=True, timeout=5, text=True)\nrun(timeout=5)\n";
+    let all = [
+        "run(cmd, timeout=5)",
+        "run(cmd, check=True, timeout=5, text=True)",
+    ];
+    assert_eq!(matches("run($..., timeout=$t)", source), all);
+    // Where it is written says nothing, so the sequence may be written on either side.
+    assert_eq!(matches("run(timeout=$t, $...)", source), all);
+    // A sequence still takes one argument or more.
+    assert_eq!(matches("run(timeout=$t)", source), ["run(timeout=5)"]);
+    // Two keyword arguments match in either order, and every argument is still spelt.
+    assert_eq!(
+        matches(
+            "f(a=$x, b=$y)",
+            "f(b=2, a=1)\nf(a=1, b=2)\nf(a=1, b=2, c=3)\n"
+        ),
+        ["f(b=2, a=1)", "f(a=1, b=2)"]
+    );
+    // The positional arguments and the rest keep their order.
+    assert_eq!(
+        matches(
+            "f(x, y, k=$v)",
+            "f(k=1, *[x, y])\nf(x, y, k=1)\nf(y, x, k=1)\n"
+        ),
+        ["f(x, y, k=1)"]
+    );
+}
+
+#[test]
+fn a_keyword_argument_whose_name_is_a_hole_or_that_unpacks_keeps_its_place() {
+    assert_eq!(
+        matches("f($k=1, $...)", "f(a=1, b=2)\nf(b=2, a=1)\n"),
+        ["f(a=1, b=2)"]
+    );
+    assert_eq!(
+        matches("f(**$m, a=$v)", "f(**kw, a=1)\nf(a=1, **kw)\n"),
+        ["f(**kw, a=1)", "f(a=1, **kw)"]
+    );
+}
+
+#[test]
+fn a_hole_may_follow_a_keyword_argument_in_a_pattern() {
+    // Python refuses a positional argument there, but a hole stands for arguments of any kind.
+    assert_eq!(
+        matches(
+            "f(a=1, $x, $y)",
+            "f(a=1, b=2, c=3)\nf(x, **kw, a=1)\nf(a=1, b=2)\n"
+        ),
+        ["f(a=1, b=2, c=3)", "f(x, **kw, a=1)"]
+    );
+}
+
+#[test]
+fn sequences_divided_only_by_a_found_keyword_stand_together() {
+    match compile_pattern("run($a..., timeout=$t, $b...)") {
+        Err(
+            err @ PatternError::SequencesTogether {
+                across_key: true, ..
+            },
+        ) => {
+            assert_eq!(err.offset(), Some(23));
+            assert!(err.to_string().contains("divides nothing"), "{err}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A keyword whose name is a hole keeps its place, and so divides them.
+    assert!(compile_pattern("run($a..., $k=$t, $b...)").is_ok());
+}
+
+#[test]
+fn a_name_shared_with_a_found_keyword_holding_a_sequence_before_it_is_refused() {
+    match compile_pattern("g([$a...], k=[$a...])") {
+        Err(err @ PatternError::SharedWithKey { .. }) => {
+            assert_eq!(err.offset(), Some(3));
+            assert!(
+                err.to_string().starts_with("\"$a...\" is also used"),
+                "{err}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(compile_pattern("g(k=[$a...], m=[$a...])").is_ok());
+    assert!(compile_pattern("g($a, k=$a)").is_ok());
+}
+
+#[test]
+fn a_plain_argument_after_a_keyword_argument_is_still_not_python() {
+    // Only a hole there is starred: written code is Python's to refuse.
+    match compile_pattern("f(a=1, x)") {
+        Err(err @ PatternError::Invalid { .. }) => {
+            assert!(
+                err.to_string()
+                    .contains("Positional argument cannot follow keyword argument"),
+                "{err}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_name_used_twice_ignores_keyword_order_inside_a_node_but_a_sequence_does_not() {
+    let source = "g(f(a=1, b=2), f(b=2, a=1))\ng(f(a=1, b=2), f(b=2, a=2))\n";
+    assert_eq!(
+        matches("g($x, $x)", source),
+        ["g(f(a=1, b=2), f(b=2, a=1))"]
+    );
+    // A sequence's own items are compared in the order written, a recorded exception.
+    assert_eq!(
+        matches(
+            "f($s...) + g($s...)",
+            "f(a=1, b=2) + g(b=2, a=1)\nf(a=1, b=2) + g(a=1, b=2)\n"
+        ),
+        ["f(a=1, b=2) + g(a=1, b=2)"]
+    );
+}
+
+#[test]
+fn a_repeated_keyword_may_be_met_by_any_of_its_arguments() {
+    // Python refuses to run such a call, but its code holds what the pattern spells.
+    assert_eq!(matches("f(a=2, $x)", "f(a=1, a=2)\n"), ["f(a=1, a=2)"]);
+    assert_eq!(matches("f(a=2)", "f(a=1, a=2)\n"), none());
+}
+
+#[test]
+fn a_dicts_entries_are_a_list_a_sequence_stands_in_and_keep_their_order() {
+    let source =
+        "d = {\"k\": 1, \"j\": 2}\nd = {\"j\": 2, \"k\": 1, \"m\": 3}\nd = {**base, \"k\": (1)}\n";
+    assert_eq!(
+        matches("{\"k\": $v, $...}", source),
+        ["{\"k\": 1, \"j\": 2}"]
+    );
+    assert_eq!(
+        matches("{$..., \"k\": $v, $...}", source),
+        ["{\"j\": 2, \"k\": 1, \"m\": 3}"]
+    );
+    // An unpacked mapping is an entry too, and a hole may stand for it.
+    assert_eq!(
+        matches("{$..., \"k\": $v}", source),
+        ["{**base, \"k\": (1)}"]
+    );
+    assert_eq!(matches("{**$m, $...}", source), ["{**base, \"k\": (1)}"]);
+    // One hole is one entry, as one hole among arguments is one argument; alone in braces it is
+    // a set's element, as Python reads `{x}`.
+    assert_eq!(matches("{$e, \"k\": $v}", source), ["{**base, \"k\": (1)}"]);
+    assert_eq!(matches("{$e}", "d = {\"a\": 1}\nd = {a}\n"), ["{a}"]);
+    // A dict's order is the language's, so its entries are not found by their keys.
+    assert_eq!(
+        matches("{\"k\": $v, \"j\": $w}", source),
+        ["{\"k\": 1, \"j\": 2}"]
+    );
+}
+
+#[test]
+fn two_sequences_together_among_a_dicts_entries_are_refused() {
+    match compile_pattern("{$a..., $b...}") {
+        Err(
+            err @ PatternError::SequencesTogether {
+                across_key: false, ..
+            },
+        ) => {
+            assert_eq!(err.offset(), Some(8));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_mistyped_pattern_keeps_the_error_its_text_earns() {
+    // A star that only makes the text Python some other way, `f(x **b)`, is not kept.
+    for (pattern, message) in [
+        ("f(x $b)", "Expected `,`, found identifier"),
+        ("[$a $b]", "Expected `,`, found identifier"),
+        (
+            "f(k=1, $b.x)",
+            "Positional argument cannot follow keyword argument",
+        ),
+    ] {
+        match compile_pattern(pattern) {
+            Err(err @ PatternError::Invalid { .. }) => {
+                assert!(err.to_string().ends_with(message), "{pattern}: {err}");
+            }
+            other => panic!("{pattern}: {other:?}"),
+        }
+    }
+    // After `**`, a hole stands for one of the keyword arguments Python allows there.
+    assert_eq!(
+        matches("f(**$m, $a)", "f(**kw, a=1)\nf(**kw)\n"),
+        ["f(**kw, a=1)"]
+    );
+}
+
+#[test]
+fn a_repeated_keyword_inside_a_node_is_met_whichever_way_a_later_item_needs() {
+    assert_eq!(
+        matches("f(g(m=$a, $_), $a)", "f(g(m=2, m=1), 1)\n"),
+        ["f(g(m=2, m=1), 1)"]
+    );
+    assert_eq!(
+        matches("f(k=g(m=$a, $_), h=$a)", "f(h=1, k=g(m=2, m=1))\n"),
+        ["f(h=1, k=g(m=2, m=1))"]
+    );
 }

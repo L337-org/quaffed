@@ -11,14 +11,15 @@
 
 use std::ops::Range;
 
+use ruff_python_ast::token::Tokens;
 use ruff_python_ast::visitor::source_order::{
     SourceOrderVisitor, TraversalSignal, walk_body, walk_node,
 };
 use ruff_python_ast::{AnyNodeRef, Stmt};
 use ruff_python_parser::{Mode, ParseOptions};
-use ruff_text_size::Ranged;
+use ruff_text_size::{Ranged, TextRange};
 
-use crate::parse::invalid;
+use crate::parse::{dict_item_range, invalid};
 use quaffed_syntax::ParseError;
 
 /// Every list in `source`, parsed in `mode`, as the byte ranges of its items in source order.
@@ -28,8 +29,9 @@ use quaffed_syntax::ParseError;
 /// list, tuple or set; an assignment's targets but not its value; a `del`'s targets; an import's
 /// names; the names of a `global` or `nonlocal`; a `with`'s items; the values joined by one
 /// `and` or `or`; a comparison's operands, whatever operators join them; a comprehension's `for`
-/// clauses, and each clause's `if` conditions; decorators; type parameters; and the patterns of
-/// a sequence, class or alternative pattern.
+/// clauses, and each clause's `if` conditions; decorators; type parameters; the patterns of
+/// a sequence, class or alternative pattern; and a dict's entries, each `key: value` or
+/// `**mapping`.
 ///
 /// A list is a place the tree holds a variable number of items in one node, as the tree has
 /// it: `x < y == z` is one comparison of three operands, so its operands are a list, but
@@ -42,16 +44,20 @@ use quaffed_syntax::ParseError;
 pub(crate) fn lists(source: &str, mode: Mode) -> Result<Vec<Vec<Range<usize>>>, ParseError> {
     let parsed =
         ruff_python_parser::parse(source, ParseOptions::from(mode)).map_err(|err| invalid(&err))?;
-    let mut found = Lists { lists: Vec::new() };
+    let mut found = Lists {
+        lists: Vec::new(),
+        tokens: parsed.tokens(),
+    };
     walk_node(&mut found, AnyNodeRef::from(parsed.syntax()));
     Ok(found.lists)
 }
 
-struct Lists {
+struct Lists<'t> {
     lists: Vec<Vec<Range<usize>>>,
+    tokens: &'t Tokens,
 }
 
-impl Lists {
+impl Lists<'_> {
     /// Records one list, of the items' ranges, in source order: a call's positional and keyword
     /// arguments are two fields of Ruff's tree, but one list as written.
     fn push<'a>(&mut self, items: impl IntoIterator<Item = &'a (dyn Ranged + 'a)>) {
@@ -69,7 +75,7 @@ fn ranged<T: Ranged>(item: &T) -> &dyn Ranged {
     item
 }
 
-impl<'a> SourceOrderVisitor<'a> for Lists {
+impl<'a> SourceOrderVisitor<'a> for Lists<'_> {
     fn enter_node(&mut self, node: AnyNodeRef<'a>) -> TraversalSignal {
         match node {
             AnyNodeRef::StmtFunctionDef(def) => self.push(def.decorator_list.iter().map(ranged)),
@@ -86,6 +92,15 @@ impl<'a> SourceOrderVisitor<'a> for Lists {
             AnyNodeRef::ExprBoolOp(op) => self.push(op.values.iter().map(ranged)),
             AnyNodeRef::ExprCompare(compare) => self.push(compare.operands.iter().map(ranged)),
             AnyNodeRef::ExprSet(set) => self.push(set.elts.iter().map(ranged)),
+            AnyNodeRef::ExprDict(dict) => {
+                // Each entry is a node of quaff's own, over this range (`parse.rs`).
+                let entries: Vec<TextRange> = dict
+                    .items
+                    .iter()
+                    .map(|item| dict_item_range(item, node, self.tokens))
+                    .collect();
+                self.push(entries.iter().map(ranged));
+            }
             AnyNodeRef::ExprList(list) => self.push(list.elts.iter().map(ranged)),
             AnyNodeRef::ExprTuple(tuple) => self.push(tuple.elts.iter().map(ranged)),
             AnyNodeRef::ExprListComp(comp) => self.push(comp.generators.iter().map(ranged)),

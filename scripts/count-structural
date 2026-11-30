@@ -177,6 +177,42 @@ def one_case(tree):
     )
 
 
+def passes(call, *names):
+    """Whether `call` passes each keyword argument in `names`, wherever it stands among its
+    arguments, and one or more other arguments of any kind besides."""
+    passed = [keyword.arg for keyword in call.keywords]
+    return all(name in passed for name in names) and arguments(call) > len(names)
+
+
+def keyword_anywhere(tree):
+    """`open($..., encoding=$e)`: a call to `open` that passes `encoding` in any place, and one
+    or more other arguments.  A keyword argument's place means nothing in Python, so a pattern
+    finds one by its name."""
+    return sum(
+        1 for node in ast.walk(tree) if calls_to(node, "open") and passes(node, "encoding")
+    )
+
+
+def keywords_in_either_order(tree):
+    """`open($..., errors=$r, encoding=$e)`: a call to `open` that passes both `encoding` and
+    `errors`, in either order, and one or more other arguments."""
+    return sum(
+        1
+        for node in ast.walk(tree)
+        if calls_to(node, "open") and passes(node, "encoding", "errors")
+    )
+
+
+def entry_then_more(tree):
+    """`{$k: $v, $...}`: a dict literal whose first entry is a key and its value, not an
+    unpacked mapping, followed by one or more entries of either kind, in order."""
+    return sum(
+        1
+        for node in ast.walk(tree)
+        if type(node) is ast.Dict and len(node.keys) >= 2 and node.keys[0] is not None
+    )
+
+
 PATTERNS = [
     ("single and unbound holes", "isinstance($x, $_)", single_and_unbound_holes),
     ("an unbound sequence", "print($...)", unbound_sequence),
@@ -189,6 +225,13 @@ PATTERNS = [
         sequence_between_statements,
     ),
     ("a case clause, any pattern", "match $v:\n    case $p:\n        $...", one_case),
+    ("a keyword argument in any place", "open($..., encoding=$e)", keyword_anywhere),
+    (
+        "two keyword arguments in either order",
+        "open($..., errors=$r, encoding=$e)",
+        keywords_in_either_order,
+    ),
+    ("a dict's first entry, then more", "{$k: $v, $...}", entry_then_more),
 ]
 
 

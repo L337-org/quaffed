@@ -214,14 +214,7 @@ fn nested(
             .iter()
             .zip(&depths)
             .filter(|(_, d)| **d == depth)
-            .map(|(found, _)| Captured {
-                range: forward(&maps, found.range.start)..forward(&maps, found.range.end),
-                captures: found
-                    .captures
-                    .iter()
-                    .map(|c| forward(&maps, c.start)..forward(&maps, c.end))
-                    .collect(),
-            })
+            .map(|(found, _)| moved_match(&maps, found))
             .collect::<Vec<_>>();
         let mut level = level;
         level.sort_by_key(|found| found.range.start);
@@ -388,6 +381,7 @@ fn whole_brackets(
                 .iter()
                 .map(|capture| wrapping.widened(&found.range, capture))
                 .collect(),
+            left_out: found.left_out.clone(),
         })
         .collect()
 }
@@ -555,6 +549,31 @@ fn depths(captured: &[Captured]) -> Result<Vec<usize>, (usize, usize)> {
         open.push(j);
     }
     Ok(depths)
+}
+
+/// `found`, a match in the text before `maps`, with every place it names moved by [`forward`]
+/// through them.
+fn moved_match(maps: &[Vec<(Range<usize>, Range<usize>)>], found: &Captured) -> Captured {
+    Captured {
+        range: forward(maps, found.range.start)..forward(maps, found.range.end),
+        captures: forwarded(maps, &found.captures),
+        left_out: found
+            .left_out
+            .iter()
+            .map(|ranges| forwarded(maps, ranges))
+            .collect(),
+    }
+}
+
+/// Each of `ranges` moved by [`forward`] through `maps`, end and start alike.
+fn forwarded(
+    maps: &[Vec<(Range<usize>, Range<usize>)>],
+    ranges: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    ranges
+        .iter()
+        .map(|range| forward(maps, range.start)..forward(maps, range.end))
+        .collect()
 }
 
 /// Where `offset` of the text before the levels in `maps` stands after them.  Each level maps
@@ -1509,9 +1528,26 @@ fn dropped_comment<'a>(
             && !found
                 .captures
                 .iter()
+                .zip(&found.left_out)
                 .take(rewrite_names(rewrite, names))
-                .any(|capture| within(capture, comment))
+                .any(|(capture, left)| {
+                    held_pieces(capture, left)
+                        .iter()
+                        .any(|piece| within(piece, comment))
+                })
     })
+}
+
+/// `capture`'s range less each of `left_out`, the stretches of the file a capture holds.
+fn held_pieces(capture: &Range<usize>, left_out: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut pieces = Vec::new();
+    let mut from = capture.start;
+    for out in left_out {
+        pieces.push(from..out.start);
+        from = out.end;
+    }
+    pieces.push(from..capture.end);
+    pieces
 }
 
 /// What a question says of `name`'s value in `found`, escaped to stay text in a string.
@@ -1525,7 +1561,10 @@ fn escaped_note(text: &str, found: &Captured, names: &[&str], name: &str) -> Str
          end or as code - a quote, a backslash, a line break, or a brace in an f-string - so it \
          was escaped, and the string holds the text as captured: if the code was meant to run, \
          write the hole outside the string in the rewrite",
-        &text[found.captures[index].clone()]
+        held_pieces(&found.captures[index], &found.left_out[index])
+            .iter()
+            .map(|piece| &text[piece.clone()])
+            .collect::<String>()
     )
 }
 
@@ -1895,6 +1934,17 @@ impl Job<'_> {
             .position(|n| *n == name)
             .expect("every site's name was asked for");
         self.found.captures[index].clone()
+    }
+
+    /// What the site named `name` captured, as the stretches of the file it holds: its range,
+    /// less what it left out ([`Captured::left_out`]).
+    fn pieces(&self, name: &str) -> Vec<Range<usize>> {
+        let index = self
+            .names
+            .iter()
+            .position(|n| *n == name)
+            .expect("every site's name was asked for");
+        held_pieces(&self.found.captures[index], &self.found.left_out[index])
     }
 
     fn marked(&self) -> Result<Marked, String> {
@@ -2372,7 +2422,6 @@ impl Job<'_> {
                 Some(gap) => out.push_str(&gap.text),
                 None => gaps.copy(&mut out, &marked.indented, copied..place),
             }
-            let range = self.capture(&site.name);
             let value = if !site.in_literal {
                 // On the template's first line, the line is the file's, up to the match, in the
                 // block the match is in.
@@ -2381,11 +2430,22 @@ impl Job<'_> {
                 } else {
                     self.base.to_owned()
                 };
-                moved(self.text, &range, &base, self.lexed)
+                // A sequence that took the items around one found by its key writes them without
+                // it, and without what separated it from the item before.
+                self.pieces(&site.name)
+                    .iter()
+                    .map(|piece| moved(self.text, piece, &base, self.lexed))
+                    .collect()
             } else if let Some(filler) = filler {
                 filler.to_owned()
             } else {
-                let value = &self.text[range];
+                // What it captured, as a code site writes it: without what it left out.
+                let value: String = self
+                    .pieces(&site.name)
+                    .iter()
+                    .map(|piece| &self.text[piece.clone()])
+                    .collect();
+                let value = value.as_str();
                 let part = marked
                     .own
                     .strings
@@ -3657,6 +3717,104 @@ mod tests {
         // What the inner rewrite refuses is named where it was.
         let why = replaced("f($a)", "$a * 2", "y = f(f(x + 1))\n").expect_err("regrouped");
         assert!(why.starts_with("1:7: what $a captured, \"x + 1\""), "{why}");
+    }
+
+    #[test]
+    fn a_sequence_around_a_keyword_found_by_its_name_writes_what_it_took_without_it() {
+        let pattern = "run($a..., timeout=$t)";
+        let with = "run($a..., timeout=10)";
+        assert_eq!(
+            ok(pattern, with, "run(cmd, timeout=5, check=True)\n"),
+            "run(cmd, check=True, timeout=10)\n"
+        );
+        assert_eq!(
+            ok(pattern, with, "run(cmd, check=True, timeout=5)\n"),
+            "run(cmd, check=True, timeout=10)\n"
+        );
+        assert_eq!(
+            ok(
+                "run($a..., b=$x, d=$y)",
+                "run($a..., d=$x)",
+                "run(a=1, b=2, c=3, d=4, e=5)\n"
+            ),
+            "run(a=1, c=3, e=5, d=2)\n"
+        );
+        // A comment after the found item stays with what the sequence took.
+        assert_eq!(
+            ok(
+                pattern,
+                with,
+                "run(cmd, timeout=5,  # why\n    check=True)\n"
+            ),
+            "run(cmd,  # why\n    check=True, timeout=10)\n"
+        );
+        // One between the item before and the found item is in no capture, as any is.
+        let refused = replaced(
+            pattern,
+            with,
+            "run(cmd,  # note\n    timeout=5, check=True)\n",
+        )
+        .expect_err("a comment in what was left out is dropped");
+        assert!(refused.contains("the comment \"# note\""), "{refused}");
+    }
+
+    #[test]
+    fn a_mistyped_template_keeps_the_error_its_text_earns() {
+        let pattern = PYTHON
+            .compile_pattern("g($a)")
+            .expect("the pattern compiles");
+        for (template, message) in [
+            ("f(x $a)", "Expected `,`, found identifier"),
+            (
+                "f(k=1, $a.y)",
+                "Positional argument cannot follow keyword argument",
+            ),
+        ] {
+            let err = PYTHON
+                .compile_rewrite(template, &pattern)
+                .expect_err("the template is not Python")
+                .to_string();
+            assert!(err.ends_with(message), "{template}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_template_may_put_a_hole_after_a_keyword_or_among_a_dicts_entries() {
+        assert_eq!(
+            ok(
+                "run($a..., check=$c)",
+                "run(check=$c, $a...)",
+                "run(timeout=5, check=True)\n"
+            ),
+            "run(check=True, timeout=5)\n"
+        );
+        // One capture is one piece of code wherever it is written: in a string too.
+        assert_eq!(
+            ok(
+                "run($a..., timeout=$t)",
+                "log(\"$a\")",
+                "run(cmd, timeout=5, check=True)\n"
+            ),
+            "log(\"cmd, check=True\")\n"
+        );
+        // What is not Python is the run's to refuse, by parsing what the edit leaves, as the
+        // language guide's example shows.
+        assert_eq!(
+            ok(
+                "run($a..., check=$c)",
+                "run(check=$c, $a...)",
+                "run(cmd, check=True)\n"
+            ),
+            "run(check=True, cmd)\n"
+        );
+        assert_eq!(
+            ok(
+                "{\"k\": $v, $r...}",
+                "{$r..., \"k\": $v}",
+                "d = {\"k\": 1, \"j\": 2}\n"
+            ),
+            "d = {\"j\": 2, \"k\": 1}\n"
+        );
     }
 
     #[test]

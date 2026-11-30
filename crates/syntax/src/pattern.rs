@@ -64,6 +64,99 @@ impl Pattern {
             .map(|at| &self.holes[at].1)
     }
 
+    /// Whether `node` is an item the code's items are searched for by its key, wherever they
+    /// stand: one its arena marks keyed ([`Arena::key`]), whose key holds no hole.  Such an item
+    /// is matched with one of the code's items of equal key among the same node's children, any
+    /// of them where the code repeats the key, and the pattern's other items with what is left,
+    /// in order, so that it divides nothing: two
+    /// sequence holes with only such items between them stand together.  A key with a hole in
+    /// it, as in `$k=$v`, could be any key, so that item keeps its place.
+    #[must_use]
+    pub fn found_by_key(&self, node: NodeId) -> bool {
+        let Some(key) = self.arena.key(node) else {
+            return false;
+        };
+        let range = self.arena.range(key);
+        !self.holes.iter().any(|(hole, _)| {
+            let inner = self.arena.range(*hole);
+            range.start <= inner.start && inner.end <= range.end
+        })
+    }
+
+    /// Whether `node` can bind the names inside it in more than one way: it holds a sequence
+    /// hole, whose stop can move, or a node with an item found by its key, which can meet any of
+    /// the items of a key the code repeats.  Otherwise each name in it binds one way.
+    #[must_use]
+    pub fn binds_more_than_one_way(&self, node: NodeId) -> bool {
+        let outer = self.arena.range(node);
+        // A descendant comes after its node in pre-order and lies within it; a hole that wraps
+        // the node with the same range, as a statement holes its expression, lies within it but
+        // before.
+        let inside = |n: NodeId| {
+            let range = self.arena.range(n);
+            n >= node && outer.start <= range.start && range.end <= outer.end
+        };
+        self.holes
+            .iter()
+            .any(|(hole, spelled)| spelled.sequence && inside(*hole))
+            || self
+                .arena
+                .nodes_within(outer.clone())
+                .any(|n| inside(n) && n != node && self.found_by_key(n))
+    }
+
+    /// A hole in an item before an item found by its key ([`Pattern::found_by_key`]) among one
+    /// node's children, naming a name the found item uses, where the found item holds a sequence
+    /// hole or a found item of its own ([`Pattern::binds_more_than_one_way`]): the first such, if
+    /// any.  An item found by its key is matched before the items that stand before it, so a
+    /// name both use would be bound by the found item first, and it could bind the name in more
+    /// than one way, which the items before it, matched
+    /// after it, would have to choose among: the search orders the ways of binding a name by where
+    /// the name is written, so it could miss a match.  Every language's compiler refuses such a
+    /// pattern, and [`crate::find`] treats one as a defect in the compiler.
+    #[must_use]
+    pub fn shared_with_key(&self) -> Option<NodeId> {
+        let within = |outer: NodeId| {
+            let outer = self.arena.range(outer);
+            move |entry: &&(NodeId, Hole)| {
+                let range = self.arena.range(entry.0);
+                outer.start <= range.start && range.end <= outer.end
+            }
+        };
+        for node in self.arena.nodes() {
+            let children: Vec<NodeId> = self.arena.children(node).collect();
+            for (at, &found) in children.iter().enumerate() {
+                if !self.found_by_key(found) {
+                    continue;
+                }
+                if !self.binds_more_than_one_way(found) {
+                    continue;
+                }
+                let inside: Vec<&(NodeId, Hole)> =
+                    self.holes.iter().filter(within(found)).collect();
+                let names: Vec<&str> = inside
+                    .iter()
+                    .filter_map(|(_, hole)| hole.name.as_deref())
+                    .collect();
+                for &before in &children[..at] {
+                    if self.found_by_key(before) {
+                        continue;
+                    }
+                    if let Some((hole, _)) =
+                        self.holes.iter().filter(within(before)).find(|(_, hole)| {
+                            hole.name
+                                .as_deref()
+                                .is_some_and(|name| names.contains(&name))
+                        })
+                    {
+                        return Some(*hole);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     /// Every hole, in the arena's pre-order.
     pub fn holes(&self) -> impl Iterator<Item = (NodeId, &Hole)> {
         self.holes.iter().map(|(node, hole)| (*node, hole))

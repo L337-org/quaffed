@@ -93,6 +93,9 @@ struct Node {
     /// The list among its parent's children it belongs to, if the adapter marked one - a
     /// block's statements - so that a run of children never crosses from one into another.
     list: u32,
+    /// Whether the adapter marked it an item found by its key, its first child, wherever it
+    /// stands among its parent's children ([`Arena::key`]).
+    keyed: bool,
 }
 
 /// A parsed file: every node in pre-order, over the text the parser was given.
@@ -206,6 +209,20 @@ impl<'text> Arena<'text> {
         }
     }
 
+    /// The key of `node`, its first child, if the adapter marked it an item found by its key:
+    /// one whose place among its siblings carries no meaning, such as a keyword argument, found
+    /// by its name.  A pattern's item whose key holds no hole is found among the code's items by
+    /// a key that is equal code, wherever it stands, and the pattern's other items match what
+    /// is left in order ([`crate::Pattern::found_by_key`]).
+    #[must_use]
+    pub fn key(&self, node: NodeId) -> Option<NodeId> {
+        if self.node(node).keyed {
+            self.children(node).next()
+        } else {
+            None
+        }
+    }
+
     /// The byte range of `node` in the text.
     #[must_use]
     pub fn range(&self, node: NodeId) -> Range<usize> {
@@ -278,6 +295,7 @@ impl<'text> Arena<'text> {
             end: narrow(range.end),
             after: 0,
             list: 0,
+            keyed: false,
         }];
         let mut ids = vec![(self.root(), NodeId(0))];
         let mut tokens = Vec::new();
@@ -475,7 +493,23 @@ impl<'text> Builder<'text> {
             end: narrow(range.end),
             after: 0,
             list,
+            keyed: false,
         });
+    }
+
+    /// Marks the node open now as an item found by its key, its first child, wherever it stands
+    /// among its parent's children ([`Arena::key`]).  Only items whose order the language gives
+    /// no meaning are marked, and each has a first child.
+    ///
+    /// # Panics
+    ///
+    /// If no node is open, which is a defect in the adapter.
+    pub fn keyed(&mut self) {
+        let open = *self
+            .open
+            .last()
+            .expect("an adapter marked a key with no node open");
+        self.nodes[open].keyed = true;
     }
 
     /// Begins a list among the open node's children - a block's statements, and nothing else -
@@ -535,7 +569,9 @@ impl<'text> Builder<'text> {
         }
     }
 
-    /// Gives the node open now a value it compares by in place of its children.
+    /// Gives the node open now a value it compares by in place of its children.  A value belongs
+    /// to a kind: an adapter gives one to every node of a kind or to none, which the matcher
+    /// relies on in comparing two nodes of one kind.
     ///
     /// # Panics
     ///

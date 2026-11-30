@@ -8,27 +8,25 @@ repository.
 `quaffed_<version>_<arch>.deb` installs `/usr/bin/quaff`, a copyright file and a changelog, and
 nothing else.  There is no man page.
 
-**The binary is static musl with mimalloc as its global allocator.**  A glibc build does not run on
-older distributions such as Debian 11 or Ubuntu 20.04, and a static musl build does.  musl's own
-allocator makes parsing markedly slower, so mimalloc replaces it, at the cost of a higher peak
-memory.  mimalloc is a dependency only for musl targets; other builds keep the platform allocator.
+- **The binary is static musl with mimalloc as its global allocator.**  A glibc build does not run
+  on older distributions such as Debian 11 or Ubuntu 20.04; a static musl build does.  musl's own
+  allocator makes parsing markedly slower, so mimalloc replaces it, at the cost of a higher peak
+  memory.  Other builds keep the platform allocator.
+- **It is built with the `dist` profile** in the root `Cargo.toml`, whose comment says why it is
+  not `release`.  The `profiling` and `benchmarks` profiles inherit it (`performance.md`).
+- **Building it needs a musl C compiler**, `musl-tools`, for mimalloc and for Ruff's parser
+  through `stacker` and `psm`.  Without it the build fails with *"failed to find tool
+  "x86_64-linux-musl-gcc""*.
+- **The version** is the workspace's (`workspace.md`), read by `scripts/workspace-version`, and
+  the release's tag must be `v` followed by it.
 
-**The package is built with the `dist` profile** in the root `Cargo.toml`, kept separate so that a
-developer's `--release` build stays quick to link.  The `profiling` profile inherits it
-(`performance.md`).
+### The copyright file
 
-**Building it needs a musl C compiler**, `musl-tools`, for mimalloc and for Ruff's parser through
-`stacker` and `psm`.  Without it the build fails with *"failed to find tool
-"x86_64-linux-musl-gcc""*.
-
-**The copyright file**, `packaging/deb/copyright`, is hand-written in Debian's machine-readable
-format and accounts for everything the binary contains.  `Files: *` is quaffed alone.  Each crate,
-or group of crates sharing holders and a licence, has its own paragraph as `crates.io/NAME/*`,
-named without its version, and the toolchain's parts are `toolchain/NAME/*`.  LLVM's libunwind has
-no paragraph, because its licence waives the notice for code embedded in a binary.
-`crates/quaffed/tests/packaging.rs` fails naming any linked crate without a paragraph, and takes a
-new version of a crate to keep its licence.  The toolchain's parts and the codec tables generated
-from CPython (`encoding.md`) are outside the dependency graph it reads, so they are kept by hand:
+`packaging/deb/copyright` is hand-written in Debian's machine-readable format and accounts for
+everything the binary contains; its own `Comment` says how paragraphs are named and why
+libunwind has none.  `crates/quaffed/tests/packaging.rs` fails naming any linked crate without a
+paragraph, and checks the codec tables' paragraph (`encoding.md`) names the CPython release they
+were generated from.  The toolchain's parts are outside what the test reads, so are kept by hand:
 check musl's paragraph when the toolchain's musl target changes.
 
 When the test names a crate:
@@ -41,10 +39,6 @@ When the test names a crate:
 4. When a crate offers a choice, use one the file already carries, and say what was offered in the
    paragraph's `Comment`.
 
-**The version** is the workspace's (`workspace.md`), read by `scripts/workspace-version`, and the
-release's tag must be `v` followed by it.  The changelog has one entry per version, pointing at the
-release notes.
-
 ## Building it
 
 ```bash
@@ -55,57 +49,47 @@ scripts/build-deb --dev amd64              # a development build, for testing
 scripts/test-deb target/deb/quaffed_*.deb  # install it on each target distribution and run it
 ```
 
-**A development build says so in its version**: `--dev` makes it `<version>~dev+g<commit>`, with
-`.dirty` appended for uncommitted changes, so it sorts before the release it leads up to and cannot
-be mistaken for one that shipped.  CI builds without `--dev`, so every pull request runs exactly the
-packaging a release runs.
+`scripts/build-deb`'s header and comments say how it builds: the `--dev` version, building each
+architecture natively, timestamps from the commit, xz compression, and the lintian findings it
+accepts.
 
-Each architecture is built on a machine of that architecture; the script refuses otherwise.
-Timestamps come from the commit, so a re-run of a release can tell an identical package from a
-different one.  **Only Rust is pinned**: the C compiler that builds mimalloc comes from the runner
-image, so a re-run after an image update can build different bytes.  **Accepted limitation:** the
-attach step replaces a package already on the release when the build differs, with a warning, so
-**Re-run all jobs** on a release that already finished can change a published package.  A tag has
-one release, so a re-run of its run, or publishing it again, is the only way there; refusing would
-need its own check for a run that already succeeded, and the checklist's step 4 already says to
-re-run only the failed jobs, which attach the packages already built.
+- **CI builds without `--dev`**, so every pull request runs exactly the packaging a release runs.
+- **lintian is a gate**: any finding beyond the missing man page and the static-binary finding
+  fails the build.  Both are accepted because the package is for trying quaff out, not held to
+  Debian policy.
+- **Only Rust is pinned**: the C compiler that builds mimalloc comes from the runner image, so a
+  re-run after an image update can build different bytes.
 
-**The package is compressed with xz, chosen explicitly**, because `dpkg-deb` may otherwise choose
-zstd, which Debian 11's dpkg refuses.
-
-**lintian is a gate**: `scripts/build-deb` accepts exactly the missing man page and one
-static-binary finding, and fails on any other.  The static-binary finding is
-`shared-library-lacks-prerequisites` on amd64 and `statically-linked-binary` on arm64, because Rust
-builds a static PIE for `x86_64` musl, keeping address-space randomisation, and a non-PIE static
-executable for `aarch64` musl.  Both are accepted for the MVP, whose package is for trying quaff
-out, not held to Debian policy.
+**Accepted limitation:** the attach step replaces a package already on the release when the build
+differs, with a warning, so **Re-run all jobs** on a release that already finished can change a
+published package.  Not refused, because a tag has one release, so a re-run of its run or
+publishing it again is the only way there, and refusing would need its own check for a run that
+already succeeded; the checklist's step 4 says to re-run only the failed jobs, which attach the
+packages already built.
 
 ## CI
 
-`.github/workflows/package.yaml` builds both packages on every pull request, each on a runner of its
-own architecture, then installs and runs each on every target distribution (the package install
-test, above), keeping the packages, lintian's output and the install logs as an artefact.
-Its jobs are meant to be required status checks, and `release.yaml` calls it, so a package is
-installed and run before it can ship.
+`.github/workflows/package.yaml` builds both packages on every pull request and runs the package
+install test on each; its header says how.  Its jobs are meant to be required status checks
+(`workspace.md`), and `release.yaml` calls it, so a package is installed and run before it can
+ship.
 
 ## The package install test
 
-`scripts/test-deb PACKAGE` checks that a built package installs and runs, on every pull request
-and before every release, in the *Debian package* job.  For each target distribution it starts a
-clean container with no network and runs `packaging/deb/install-test/check`, which installs the
-package with `dpkg -i`, checks its version and path, runs `quaff --help`, checks that a
-debug-only option is refused as unknown (the pausing section of `testing.md`), and runs searches
-whose results are known, so a binary that runs but answers wrongly fails.  A failure names the step;
-each distribution's whole log is kept in the job's artefact.  Only a registry 5xx while building
-an image is retried.
+`scripts/test-deb PACKAGE` checks that a built package installs and runs, on every pull request and
+before every release, in the *Debian package* job.  Its header, and that of
+`packaging/deb/install-test/check`, which runs in each container, say how.  The check installs
+the package, checks its version and path, runs `quaff --help`, checks a debug-only option is
+refused as unknown (the pausing section of `testing.md`), and runs searches whose results are
+known, so a binary that runs but answers wrongly fails.  A failure names the step.
 
 **The target distributions are the Dockerfiles in `packaging/deb/install-test/`**, each a single
-`FROM` pinned by digest, which Dependabot refreshes without ever proposing another release.  For
+`FROM` pinned by digest; Dependabot refreshes the digest and never proposes another release.  For
 each of Debian and Ubuntu there are two:
 
-- **A floor**: a release old enough that a glibc build would not run there (above), since
-  the static musl binary exists to run on one.  It is a chosen release, and may be past its own
-  support, since the test needs no package archive.
+- **A floor**: a release old enough that a glibc build would not run there, since the static musl
+  binary exists to run on one.  It is a chosen release, and may be past its own support, since
+  the test needs no package archive.
 - **A current release**: what a new user is most likely to have, re-chosen by hand, below.
 
 **The guard has a negative test on every run**: `scripts/break-deb` builds two broken copies, and
@@ -126,12 +110,10 @@ Locally, `test-deb` needs docker on a host of the package's architecture;
 
 ## Releasing
 
-`.github/workflows/release.yaml` runs when a release is **published**; pushing a tag ships nothing.
-Its checks and its attaching are the organisation's shared release actions, from
-`L337-org/github-workflows`, whose README says what each does; this repository tags `v` and the
-workspace version.  It builds with `package.yaml` at one commit, checks that each package names
-quaffed, the release's version and its architecture, and attaches them only once both
-architectures built.
+`.github/workflows/release.yaml` runs when a release is **published**; pushing a tag ships
+nothing.  Its header and steps say what it checks and attaches; the shared steps are the
+organisation's release actions from `L337-org/github-workflows`, whose README says what each
+does.
 
 ### Checklist
 

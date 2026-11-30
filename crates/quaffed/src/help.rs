@@ -114,7 +114,9 @@ version-control metadata.  Hidden files are searched.
 A pattern is code in which $name matches any one node - an expression, a statement, an
 argument, a parameter, a name - and $name... one or more items in a row; $_ and $... are the
 same bound to no name.  A hole always matches something, and a name used twice must match the
-same code each time.  Comments, layout and redundant parentheses take no part.  A pattern
+same code each time.  Comments, layout and redundant parentheses take no part.  An item whose
+place means nothing, such as a keyword argument with its name written, is found by its name
+wherever it stands, and the pattern's other items match the rest in order.  A pattern
 applies only to files in a language listed above, and one of those in scope that quaff cannot
 parse refuses the run.  An edit that would leave such a file unparseable is refused, and
 nothing is written.
