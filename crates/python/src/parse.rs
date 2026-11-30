@@ -462,6 +462,13 @@ impl<'a> SourceOrderVisitor<'a> for Build<'_, 'a> {
         }
         self.builder
             .enter(kind_of(node.kind()), node.range().into());
+        // A keyword argument's place among a call's arguments means nothing, so it is found by
+        // its name, its first child; `**mapping` has no name and keeps its place.
+        if let AnyNodeRef::Keyword(keyword) = node
+            && keyword.arg.is_some()
+        {
+            self.builder.keyed();
+        }
         self.note_layout(node, parent);
         if let Some(content) = string_content(node, self.source) {
             self.builder.value(content);

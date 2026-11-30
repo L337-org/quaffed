@@ -182,7 +182,7 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     };
     let (claims, spellings) = claim(text)?;
     let stem = placeholder_stem(text);
-    let substituted = substitute(text, &claims, |_| true, &stem);
+    let substituted = substitute(text, &claims, |_| true, &[], &stem);
     // A template of decorators alone, as a pattern can be, is parsed with a definition after it
     // to decorate; only its sites are read from the parse, and they lie before it.
     let decorated = format!("{}{DECORATED}", substituted.text);

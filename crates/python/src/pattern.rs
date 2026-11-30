@@ -75,6 +75,8 @@ pub enum PatternError {
         name: Option<String>,
         /// Where in the pattern the second sequence is.
         offset: usize,
+        /// Whether only items found by their keys stand between them, which divide nothing.
+        across_key: bool,
     },
     /// A sequence hole stands where the grammar holds one node rather than a list, such as an
     /// assignment's value or an `assert`'s test.  It would take whatever optional syntax
@@ -98,6 +100,16 @@ pub enum PatternError {
     /// `import a.$m`, so it is no node of its own and cannot be a hole.
     InsideAName {
         /// The hole, as written.
+        spelled: String,
+        /// Where in the pattern it is.
+        offset: usize,
+    },
+    /// A name is used both in an item found by its key, such as a keyword argument with its name
+    /// written, that holds a sequence, and in an item before it in the same list.  The found item
+    /// is matched first, wherever it stands, and its sequence could bind the name in more than one
+    /// way, which the search would not then try for the items before it.
+    SharedWithKey {
+        /// The hole in the item before it, as written.
         spelled: String,
         /// Where in the pattern it is.
         offset: usize,
@@ -154,12 +166,9 @@ impl fmt::Display for PatternError {
                      \"close_db()\" on lines of their own"
                 )
             }
-            PatternError::SequencesTogether { name, .. } => write!(
-                f,
-                "\"${}...\" is the next item after another sequence in the same list, so nothing \
-                 says how many items each takes: use one sequence, or put an item between them",
-                name.as_deref().unwrap_or("")
-            ),
+            PatternError::SequencesTogether {
+                name, across_key, ..
+            } => together(f, name.as_deref().unwrap_or(""), *across_key),
             PatternError::NotInAList { spelled, .. } => {
                 let single = match spelled.trim_end_matches("...") {
                     "$" => "$_",
@@ -187,8 +196,34 @@ impl fmt::Display for PatternError {
                  name, so it cannot be a hole of its own: a hole can stand for the whole name, \
                  as in \"import $m\", but not for part of it"
             ),
+            PatternError::SharedWithKey { spelled, .. } => write!(
+                f,
+                "\"{spelled}\" is also used in an item after it that is found by its key wherever \
+                 it stands, such as a keyword argument with its name written, and that item holds \
+                 a sequence, which could bind the name in more than one way: give one of the two \
+                 a name of its own"
+            ),
             PatternError::TooLong(err) => err.fmt(f),
         }
+    }
+}
+
+/// The message of [`PatternError::SequencesTogether`] for the second sequence, `$name...`.
+fn together(f: &mut fmt::Formatter<'_>, name: &str, across_key: bool) -> fmt::Result {
+    if across_key {
+        write!(
+            f,
+            "\"${name}...\" stands with another sequence in the same list, since what is between \
+             them is found by its key wherever it stands, as a keyword argument with its name \
+             written is, and so divides nothing: use one sequence, as in \"f($..., key=$v)\", \
+             which finds the key in any place"
+        )
+    } else {
+        write!(
+            f,
+            "\"${name}...\" is the next item after another sequence in the same list, so nothing \
+             says how many items each takes: use one sequence, or put an item between them"
+        )
     }
 }
 
@@ -204,7 +239,8 @@ impl PatternError {
             | PatternError::SequencesTogether { offset, .. }
             | PatternError::NotInAList { offset, .. }
             | PatternError::ThirdPlace { offset, .. }
-            | PatternError::InsideAName { offset, .. } => Some(*offset),
+            | PatternError::InsideAName { offset, .. }
+            | PatternError::SharedWithKey { offset, .. } => Some(*offset),
             PatternError::NoShape
             | PatternError::Empty
             | PatternError::SeveralDecorators
@@ -244,8 +280,7 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     let claims = claim(text);
     let placeholder = placeholder_stem(text);
     // First parse: every claim a placeholder, to learn which of them the grammar makes nodes.
-    let first = substitute(text, &claims, |_| true, &placeholder);
-    let (mode, arena) = parse_pattern(&first.text).map_err(|err| invalid(err, &first))?;
+    let (starred, first, (mode, arena)) = starred_where_refused(text, &claims, &placeholder)?;
     let is_hole: Vec<bool> = first
         .placeholders
         .iter()
@@ -273,7 +308,7 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     holes_spelt_well(text, &claims, &is_hole)?;
     // Second parse: a literal claim restored as written, so the pattern matches that text.  A
     // string or comment's content takes no part in the structure, so the shape is unchanged.
-    let second = substitute(text, &claims, |i| is_hole[i], &placeholder);
+    let second = substitute(text, &claims, |i| is_hole[i], &starred, &placeholder);
     let arena = match mode {
         Parsed::Plain(mode) => parse_as(&second.text, mode)
             .map_err(|err| invalid(err, &second))?
@@ -330,9 +365,66 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     if let Some(err) = misplaced_sequence {
         return Err(err);
     }
+    if let Some(node) = pattern.shared_with_key() {
+        let (_, claim) = placed
+            .iter()
+            .find(|(hole, _)| *hole == node)
+            .expect("a name shared with a found item is one of the pattern's holes");
+        return Err(PatternError::SharedWithKey {
+            spelled: text[claim.written.clone()].to_owned(),
+            offset: claim.written.start,
+        });
+    }
     match pattern.costly() {
         Some(costly) => Err(too_costly(text, costly, &placed)),
         None => Ok(pattern),
+    }
+}
+
+/// The claims a pattern's first parse needs starred, that parse's text and what it parsed to.
+/// Python refuses a positional argument after a keyword argument, but a hole there stands for
+/// arguments of any kind, and a keyword argument is found by its name wherever it stands, so
+/// its place in a pattern says nothing.  So where Ruff refuses an argument as following a keyword
+/// argument and a placeholder stands there, it is starred, which Python allows anywhere among
+/// a call's arguments, and the pattern parsed again; the hole is then the starred argument.
+/// Each pass stars one more claim, so there are no more passes than claims.
+///
+/// # Errors
+///
+/// The pattern's own [`PatternError::Invalid`] where it is not Python for any other reason, or
+/// where what Ruff refuses is no placeholder.
+type Starred = (Vec<usize>, Substituted, (Parsed, Arena<'static>));
+
+fn starred_where_refused(
+    text: &str,
+    claims: &[Claim],
+    stem: &str,
+) -> Result<Starred, PatternError> {
+    let mut starred: Vec<usize> = Vec::new();
+    loop {
+        let substituted = substitute(text, claims, |_| true, &starred, stem);
+        match parse_pattern(&substituted.text) {
+            Ok(parsed) => return Ok((starred, substituted, parsed)),
+            Err(ParseError::Invalid { message, offset })
+                if message.starts_with("Positional argument cannot follow keyword argument") =>
+            {
+                let refused = substituted
+                    .placeholders
+                    .iter()
+                    .position(|range| range.start == offset)
+                    .filter(|at| !starred.contains(at));
+                match refused {
+                    Some(at) => starred.push(at),
+                    None => {
+                        return Err(invalid(
+                            ParseError::Invalid { message, offset },
+                            &substituted,
+                        ));
+                    }
+                }
+            }
+            Err(err) => return Err(invalid(err, &substituted)),
+        }
     }
 }
 
@@ -351,6 +443,7 @@ fn too_costly(text: &str, costly: Costly, placed: &[(NodeId, &Claim)]) -> Patter
         Costly::Together(_) => PatternError::SequencesTogether {
             name: claim.hole.name.clone(),
             offset,
+            across_key: false,
         },
         Costly::ThirdPlace(_) => PatternError::ThirdPlace {
             spelled: text[claim.written.clone()].to_owned(),
@@ -392,14 +485,32 @@ fn sequence_out_of_place(
         let Some((list, at)) = place else {
             return Ok(Some(PatternError::NotInAList { spelled, offset }));
         };
-        let after_sequence = at > 0
-            && placed.iter().any(|(other, earlier)| {
-                earlier.hole.sequence && arena.range(*other) == list[at - 1]
-            });
+        // An item found by its key is matched wherever it stands, so it divides nothing.
+        let found_by_key = |item: &Range<usize>| {
+            arena.nodes().any(|node| {
+                arena.range(node) == *item
+                    && arena.key(node).is_some_and(|key| {
+                        let key = arena.range(key);
+                        !placed.iter().any(|(hole, _)| {
+                            let range = arena.range(*hole);
+                            key.start <= range.start && range.end <= key.end
+                        })
+                    })
+            })
+        };
+        let before = list[..at].iter().rev().position(|item| !found_by_key(item));
+        let across_key = before.is_some_and(|skipped| skipped > 0);
+        let before = before.map(|skipped| &list[at - 1 - skipped]);
+        let after_sequence = before.is_some_and(|before| {
+            placed
+                .iter()
+                .any(|(other, earlier)| earlier.hole.sequence && arena.range(*other) == *before)
+        });
         if after_sequence {
             return Ok(Some(PatternError::SequencesTogether {
                 name: claim.hole.name.clone(),
                 offset,
+                across_key,
             }));
         }
     }
@@ -542,10 +653,15 @@ pub(crate) struct Substituted {
     moves: Vec<(Range<usize>, Range<usize>)>,
 }
 
+/// `text` with each claim `replace` picks replaced by a placeholder, and the claims in `starred`
+/// by one with `*` before it, which stands among a call's arguments where Python allows no plain
+/// one ([`starred_where_refused`]).  A starred placeholder's range takes in its `*`, so that the
+/// node spanning it is the argument, not the name inside it.
 pub(crate) fn substitute(
     text: &str,
     claims: &[Claim],
     replace: impl Fn(usize) -> bool,
+    starred: &[usize],
     stem: &str,
 ) -> Substituted {
     let mut out = String::with_capacity(text.len() + claims.len() * 16);
@@ -558,6 +674,9 @@ pub(crate) fn substitute(
         }
         out.push_str(&text[copied..claim.written.start]);
         let start = out.len();
+        if starred.contains(&i) {
+            out.push('*');
+        }
         write!(out, "{stem}{i}").expect("writing to a String cannot fail");
         placeholders.push(start..out.len());
         moves.push((claim.written.clone(), start..out.len()));
@@ -921,7 +1040,7 @@ mod tests {
             format!("the pattern is not Python: {message}")
         );
         // An error inside a placeholder points at the start of the hole.
-        let sub = substitute("$abc", &claim("$abc"), |_| true, "__h");
+        let sub = substitute("$abc", &claim("$abc"), |_| true, &[], "__h");
         assert_eq!(sub.written_offset(2), 0);
         assert_eq!(sub.written_offset(sub.text.len()), 4);
     }
@@ -939,7 +1058,7 @@ mod tests {
     fn text_too_long_is_its_own_error() {
         let err = invalid(
             ParseError::TooLong(quaffed_syntax::TooLong { len: 9 }),
-            &substitute("", &[], |_| true, "__h"),
+            &substitute("", &[], |_| true, &[], "__h"),
         );
         assert!(matches!(err, PatternError::TooLong(_)));
         assert!(err.to_string().starts_with("the text is 9 bytes"));

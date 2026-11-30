@@ -25,7 +25,9 @@ string literal or a comment is literal text.  Where they are holes, these are re
 - a sequence hole at the start or end of a run of statements, which nothing would bound;
 - a sequence hole anywhere but as items of a list, which the language's grammar decides, since
   in a place that holds one node it would take whatever follows it there too;
-- two sequence holes together in one list, since nothing says how many items each takes;
+- two sequence holes together in one list, since nothing says how many items each takes, with
+  only items found by their names between them counting as together, since those divide nothing;
+- a name used both in an item found by its name that holds a sequence and in an item before it;
 - a pattern whose search could grow faster than the square of a block's or list's length
   (`syntax.md` says which);
 - a pattern with no code, or with nothing but holes.

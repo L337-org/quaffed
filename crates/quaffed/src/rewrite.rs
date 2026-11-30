@@ -175,6 +175,30 @@ pub fn replace(
     Ok(Replaced { found, outcome })
 }
 
+/// The refusal of the first match in `captured` where a sequence named in `names` took the
+/// items on both sides of one found by its key ([`Captured::left_out`]), placed by `at`: its
+/// range holds code that is not its own, which writing the range back would write twice.
+fn split_sequence(
+    captured: &[Captured],
+    names: &[&str],
+    at: impl Fn(usize) -> Position,
+) -> Option<Refused> {
+    let (found, name) = captured.iter().find_map(|found| {
+        found
+            .left_out
+            .iter()
+            .position(|left| !left.is_empty())
+            .map(|index| (found, names[index]))
+    })?;
+    Some(Refused {
+        at: at(found.range.start),
+        why: format!(
+            "\"${name}...\" took the items on both sides of one found by its key, so it is not one \
+             stretch of code, and writing such a sequence back is not built yet"
+        ),
+    })
+}
+
 /// `text`, parsed as `arena`, with every match in `captured` written over, each capture in the
 /// order of `names`.  A match inside what another's hole captured is rewritten first, so that
 /// the hole writes back the rewritten code: the matches are rewritten in levels, the most deeply
@@ -190,6 +214,9 @@ fn nested(
     rewrite: &Rewrite,
 ) -> Result<Edited, Refused> {
     let at = |offset: usize| positions(text, &[offset])[&offset];
+    if let Some(refused) = split_sequence(captured, names, at) {
+        return Err(refused);
+    }
     // Lexed once for the first level, which widening the captures reads too.
     let first_lexed = language.lex(text);
     let captured = &whole_brackets(language, text, arena, &first_lexed, captured);
@@ -214,14 +241,7 @@ fn nested(
             .iter()
             .zip(&depths)
             .filter(|(_, d)| **d == depth)
-            .map(|(found, _)| Captured {
-                range: forward(&maps, found.range.start)..forward(&maps, found.range.end),
-                captures: found
-                    .captures
-                    .iter()
-                    .map(|c| forward(&maps, c.start)..forward(&maps, c.end))
-                    .collect(),
-            })
+            .map(|(found, _)| moved_match(&maps, found))
             .collect::<Vec<_>>();
         let mut level = level;
         level.sort_by_key(|found| found.range.start);
@@ -388,6 +408,7 @@ fn whole_brackets(
                 .iter()
                 .map(|capture| wrapping.widened(&found.range, capture))
                 .collect(),
+            left_out: found.left_out.clone(),
         })
         .collect()
 }
@@ -555,6 +576,31 @@ fn depths(captured: &[Captured]) -> Result<Vec<usize>, (usize, usize)> {
         open.push(j);
     }
     Ok(depths)
+}
+
+/// `found`, a match in the text before `maps`, with every place it names moved by [`forward`]
+/// through them.
+fn moved_match(maps: &[Vec<(Range<usize>, Range<usize>)>], found: &Captured) -> Captured {
+    Captured {
+        range: forward(maps, found.range.start)..forward(maps, found.range.end),
+        captures: forwarded(maps, &found.captures),
+        left_out: found
+            .left_out
+            .iter()
+            .map(|ranges| forwarded(maps, ranges))
+            .collect(),
+    }
+}
+
+/// Each of `ranges` moved by [`forward`] through `maps`, end and start alike.
+fn forwarded(
+    maps: &[Vec<(Range<usize>, Range<usize>)>],
+    ranges: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    ranges
+        .iter()
+        .map(|range| forward(maps, range.start)..forward(maps, range.end))
+        .collect()
 }
 
 /// Where `offset` of the text before the levels in `maps` stands after them.  Each level maps
@@ -3657,6 +3703,25 @@ mod tests {
         // What the inner rewrite refuses is named where it was.
         let why = replaced("f($a)", "$a * 2", "y = f(f(x + 1))\n").expect_err("regrouped");
         assert!(why.starts_with("1:7: what $a captured, \"x + 1\""), "{why}");
+    }
+
+    #[test]
+    fn a_sequence_around_a_keyword_found_by_its_name_is_refused_for_now() {
+        let pattern = "run($a..., timeout=$t)";
+        let with = "run($a..., timeout=10)";
+        assert_eq!(
+            replaced(pattern, with, "x = 1\nrun(cmd, timeout=5, check=True)\n"),
+            Err(
+                "2:1: \"$a...\" took the items on both sides of one found by its key, so it is \
+                 not one stretch of code, and writing such a sequence back is not built yet"
+                    .to_owned()
+            )
+        );
+        // Where the found keyword stands at an edge, the sequence is one stretch of code.
+        assert_eq!(
+            ok(pattern, with, "run(cmd, check=True, timeout=5)\n"),
+            "run(cmd, check=True, timeout=10)\n"
+        );
     }
 
     #[test]

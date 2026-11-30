@@ -38,7 +38,16 @@ pub struct Captured {
     /// with whatever stands between them.  A name used more than once captures the code it
     /// matched first, which every later use matched as equal code.
     pub captures: Vec<Range<usize>>,
+    /// For each name asked for, in the same order, the code inside its capture's range that is
+    /// no part of what it captured: the items found by their keys ([`Pattern::found_by_key`])
+    /// that stood among the items a sequence took, since those are matched wherever they stand
+    /// and the sequence takes the rest.  Empty for nearly every capture.
+    pub left_out: Vec<Vec<Range<usize>>>,
 }
+
+/// What a match captured for each name asked for, and what each capture's range holds that is
+/// no part of it, as [`Captured`] gives them.
+type Taken = (Vec<Range<usize>>, Vec<Vec<Range<usize>>>);
 
 /// Every place `pattern` matches in `target`, in source order: by where each starts, then by
 /// where it ends.  A match inside another match is a match of its own.
@@ -61,6 +70,10 @@ pub fn find(pattern: &Pattern, target: &Arena<'_>) -> Vec<Match> {
     assert!(
         pattern.costly().is_none(),
         "a pattern compiler let through a pattern too costly to search"
+    );
+    assert!(
+        pattern.shared_with_key().is_none(),
+        "a pattern compiler let through a name shared with an item found by its key"
     );
     find_with(pattern, target, true, &[], None)
 }
@@ -272,11 +285,13 @@ fn find_in(
         for node in candidates() {
             matcher.next_node();
             matcher.start();
-            if let Some(captures) = node_found(&matcher, &asked, *only, node, accept.as_deref_mut())
+            if let Some((captures, left_out)) =
+                node_found(&matcher, &asked, *only, node, accept.as_deref_mut())
             {
                 found.push(Captured {
                     range: target.range(node),
                     captures,
+                    left_out,
                 });
             }
         }
@@ -301,17 +316,18 @@ fn find_in(
                 // the run's length.
                 matcher.start();
                 let at = Place {
-                    owner: node,
+                    owner: Owner::plain(node),
                     from: start,
                     limit: ends[start],
                 };
-                if let Some((end, captures)) =
+                if let Some((end, (captures, left_out))) =
                     run_found(&matcher, &asked, at, &available, accept.as_deref_mut())
                 {
                     found.push(Captured {
                         range: target.range(*first).start
                             ..target.range(statement(&available, end - 1)).end,
                         captures,
+                        left_out,
                     });
                 }
             }
@@ -372,7 +388,7 @@ fn node_found(
     only: NodeId,
     node: NodeId,
     accept: Option<&mut Accept<'_>>,
-) -> Option<Vec<Range<usize>>> {
+) -> Option<Taken> {
     let mut bindings = asked.initial.clone();
     if !matcher.node(only, node, &mut bindings) {
         return None;
@@ -412,7 +428,7 @@ fn run_found<'t>(
     at: Place,
     available: &[Part<'t>],
     accept: Option<&mut Accept<'_>>,
-) -> Option<(usize, Vec<Range<usize>>)> {
+) -> Option<(usize, Taken)> {
     let mut bindings = asked.initial.clone();
     let end = matcher.list(Within::Run, at, available, 0, &mut bindings)?;
     let first_way = bound_nodes(&bindings, &asked.tested);
@@ -432,7 +448,7 @@ fn run_found<'t>(
     };
     let end = matcher.run_accepted(at, available, &asked.tested, &first_way, &mut recording)?;
     if asked.kept.is_empty() {
-        return Some((end, Vec::new()));
+        return Some((end, (Vec::new(), Vec::new())));
     }
     let accepted = accepted.expect("an accepted way was offered");
     let (again_end, again) = asked.again(matcher, &accepted, |again| {
@@ -485,7 +501,9 @@ struct CaptureCheck {
 impl CaptureCheck {
     /// What asking for captures must leave alone and give: the same captures however the search
     /// runs, the same matches as without them, each capture inside its match and none
-    /// overlapping another, since holes never nest; and the same work where no name is compared.
+    /// overlapping another, since holes never nest, but where one lies in code the other's range
+    /// holds and says is no part of it ([`Captured::left_out`]); and the same work where no name
+    /// is compared.
     /// Where one is, a match is matched again to record its captures, by plain backtracking, so
     /// the work is held to the search without captures plus what backtracking alone took, which
     /// includes every such match.
@@ -505,8 +523,16 @@ impl CaptureCheck {
                 if capture.start < found.range.start || found.range.end < capture.end {
                     return Err(format!("{capture:?} outside its match {found:?}"));
                 }
-                if found.captures[..i].iter().any(|other| {
-                    other != capture && other.start < capture.end && capture.start < other.end
+                let apart = |one: &Range<usize>, other: &Range<usize>, left: &[Range<usize>]| {
+                    left.iter()
+                        .any(|out| out.start <= other.start && other.end <= out.end)
+                        || one.end <= other.start
+                        || other.end <= one.start
+                };
+                if found.captures[..i].iter().enumerate().any(|(j, other)| {
+                    other != capture
+                        && !apart(capture, other, &found.left_out[i])
+                        && !apart(other, capture, &found.left_out[j])
                 }) {
                     return Err(format!("overlapping captures in {found:?}"));
                 }
@@ -647,6 +673,113 @@ fn between_first_and_last<'a>(all: &[Part<'a>]) -> Vec<Part<'a>> {
         .rposition(is_child)
         .expect("a pattern with code has children");
     all[first..=last].to_vec()
+}
+
+/// A pattern node's parts as a match takes them: with each of its items found by its key
+/// ([`Pattern::found_by_key`]) first, in the order written, and the rest after them as
+/// [`taken_first`] leaves them.  Matched against the code's parts as [`view`] puts them, the
+/// found items meet the code's items of equal key and the rest the code's rest, in order, so
+/// that every shortcut and every count of what a search costs holds as for any list.
+fn wanted_parts(pattern: &Pattern, node: NodeId) -> Vec<Part<'_>> {
+    let all = parts(pattern.arena(), node);
+    let taken: Vec<usize> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| matches!(part, Part::Child(child) if pattern.found_by_key(*child)))
+        .map(|(i, _)| i)
+        .collect();
+    if taken.is_empty() {
+        all
+    } else {
+        taken_first(&all, &taken)
+    }
+}
+
+/// `node`'s parts as `wanted`, a pattern node, matches them: for each of its items found by its
+/// key, in the order written, the first of `node`'s children not yet taken whose key is equal
+/// code, put first, and the rest after them as [`taken_first`] leaves them; or `None` where
+/// some key is not there, so that `wanted` cannot match.  A pattern node with no item found by
+/// its key sees the parts as they stand.
+fn view<'t>(
+    pattern: &Pattern,
+    target: &'t Arena<'_>,
+    wanted: NodeId,
+    node: NodeId,
+) -> Option<Vec<Part<'t>>> {
+    let shape = pattern.arena();
+    let all = parts(target, node);
+    let mut taken: Vec<usize> = Vec::new();
+    for item in shape.children(wanted) {
+        if !pattern.found_by_key(item) {
+            continue;
+        }
+        let key = shape.key(item).expect("an item found by its key has one");
+        let at = all.iter().enumerate().position(|(i, part)| {
+            !taken.contains(&i)
+                && matches!(part, Part::Child(child)
+                    if target.key(*child).is_some_and(|other| equal_code(shape, key, target, other)))
+        })?;
+        taken.push(at);
+    }
+    Some(if taken.is_empty() {
+        all
+    } else {
+        taken_first(&all, &taken)
+    })
+}
+
+/// `all`, a node's parts, with the children at `taken` first, in that order, and then the rest as
+/// they stood, less what separated the taken children from the rest: before the first child
+/// kept, only what stood before the node's first child, and before each later one what stood
+/// between it and the child before it, taken or not.  So the separators of a list come out as
+/// many as the items kept need, and a found item leaves no trace among the rest.
+fn taken_first<'a>(all: &[Part<'a>], taken: &[usize]) -> Vec<Part<'a>> {
+    let children: Vec<usize> = all
+        .iter()
+        .enumerate()
+        .filter(|(_, part)| matches!(part, Part::Child(_)))
+        .map(|(i, _)| i)
+        .collect();
+    let (Some(&first), Some(&last)) = (children.first(), children.last()) else {
+        return all.to_vec();
+    };
+    let mut out: Vec<Part<'a>> = taken.iter().map(|&i| all[i]).collect();
+    out.extend_from_slice(&all[..first]);
+    let mut previous = None;
+    let mut kept_any = false;
+    for &child in &children {
+        if !taken.contains(&child) {
+            if kept_any && let Some(previous) = previous {
+                out.extend_from_slice(&all[previous + 1..child]);
+            }
+            out.push(all[child]);
+            kept_any = true;
+        }
+        previous = Some(child);
+    }
+    out.extend_from_slice(&all[last + 1..]);
+    out
+}
+
+/// Whether `x` in `a` and `y` in `b` are the same code, as two hole-free trees: of one kind,
+/// with equal values, or equal tokens and children in order, or, with nothing inside, equal text.
+fn equal_code(a: &Arena<'_>, x: NodeId, b: &Arena<'_>, y: NodeId) -> bool {
+    if a.kind(x) != b.kind(y) {
+        return false;
+    }
+    if let Some(value) = a.value(x) {
+        return b.value(y) == Some(value);
+    }
+    let (ours, theirs) = (parts(a, x), parts(b, y));
+    if ours.is_empty() && theirs.is_empty() {
+        return a.source(x) == b.source(y);
+    }
+    ours.len() == theirs.len()
+        && ours.iter().zip(&theirs).all(|pair| match pair {
+            (Part::Token(one), Part::Token(other)) => a.token_text(one) == b.token_text(other),
+            (Part::Child(one), Part::Child(other)) => equal_code(a, *one, b, *other),
+            _ => false,
+        })
 }
 
 /// Why a pattern would make a search cost more than the square of a list's length, so that a
@@ -1036,7 +1169,7 @@ impl<'p> Cost<'p> {
                             .filter(|name| self.slots.contains(name))
                             .collect()
                     };
-                    let parts = parts(shape, child);
+                    let parts = wanted_parts(self.pattern, child);
                     self.list(&Walk {
                         owner: child,
                         wanted: &parts,
@@ -1268,7 +1401,7 @@ struct Walked {
 #[derive(Debug, Clone)]
 enum Bound {
     Node(NodeId),
-    Run(NodeId, Range<usize>),
+    Run(Owner, Range<usize>),
 }
 
 impl Bound {
@@ -1284,7 +1417,7 @@ impl Bound {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
     Node(NodeId),
-    Run(NodeId, usize, usize),
+    Run(Owner, usize, usize),
 }
 
 /// What each name used more than once is bound to so far, by [`Matcher::slots`]'s numbering.  A
@@ -1299,10 +1432,25 @@ enum Within {
     Run,
 }
 
+/// Whose parts a list of the code is: a node's as they stand, or as `by`, a pattern node with
+/// items found by their keys, matches them ([`view`]), the items it finds first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Owner {
+    node: NodeId,
+    by: Option<NodeId>,
+}
+
+impl Owner {
+    /// `node`'s parts as they stand.
+    fn plain(node: NodeId) -> Owner {
+        Owner { node, by: None }
+    }
+}
+
 /// Where in the code a list is being matched: among `owner`'s parts, from `from`, up to `limit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Place {
-    owner: NodeId,
+    owner: Owner,
     from: usize,
     limit: usize,
 }
@@ -1345,6 +1493,9 @@ struct List<'p> {
     whole: bool,
     /// Whether any part is a sequence hole, without which nothing is worth remembering.
     sequences: bool,
+    /// Whether any part is an item found by its key, so that the code's parts are seen as
+    /// [`view`] puts them.
+    keyed: bool,
     /// The names used in `wanted[i..]`, each part's descendants included, by slot.
     uses: Vec<Vec<usize>>,
     /// For each part, where the fixed code it starts ends: the next sequence, or the end.
@@ -1384,9 +1535,9 @@ struct Matcher<'p, 't> {
     tested: Vec<&'p str>,
     /// Each list of the pattern's, by node, the run of statements last.
     lists: RefCell<Vec<Option<Rc<List<'p>>>>>,
-    parts: RefCell<HashMap<NodeId, Rc<[Part<'t>]>>>,
-    ends: RefCell<HashMap<NodeId, Rc<[usize]>>>,
-    codes: RefCell<HashMap<NodeId, Rc<Codes>>>,
+    parts: RefCell<HashMap<Owner, Rc<[Part<'t>]>>>,
+    ends: RefCell<HashMap<Owner, Rc<[usize]>>>,
+    codes: RefCell<HashMap<Owner, Rc<Codes>>>,
     /// Where the fixed code starting at a list's part stands among a node's parts.
     stands: RefCell<HashMap<Stands, Rc<[usize]>>>,
     /// The outcome of matching a list's rest from a pair of places, with the names it uses
@@ -1409,11 +1560,11 @@ struct Matcher<'p, 't> {
 }
 
 /// A list's part where fixed code starts, and the node among whose parts it is looked for.
-type Stands = (Within, usize, NodeId);
+type Stands = (Within, usize, Owner);
 
 /// For each pair of nodes compared, nothing once compared and their code read together once
 /// compared again: see [`Matcher::equal_run`].
-type Joints = HashMap<(NodeId, NodeId), Option<Rc<Joint>>>;
+type Joints = HashMap<(Owner, Owner), Option<Rc<Joint>>>;
 
 /// Two nodes' code read together, as [`Matcher::joint`] makes it: how far any two places in it
 /// agree, and where the second node's code starts.
@@ -1595,7 +1746,7 @@ impl<'p, 't> Matcher<'p, 't> {
 
     /// The byte range of the code bound in each of `slots`, in order: each a name a complete
     /// match has bound.
-    fn captures(&self, bindings: &Bindings, slots: &[usize]) -> Vec<Range<usize>> {
+    fn captures(&self, bindings: &Bindings, slots: &[usize]) -> Taken {
         let part_range = |part: &Part<'_>| match part {
             Part::Child(child) => self.target.range(*child),
             Part::Token(token) => self.target.token_range(token),
@@ -1603,17 +1754,35 @@ impl<'p, 't> Matcher<'p, 't> {
         slots
             .iter()
             .map(|&slot| match &bindings[slot] {
-                Some(Bound::Node(node)) => self.target.range(*node),
+                Some(Bound::Node(node)) => (self.target.range(*node), Vec::new()),
                 Some(Bound::Run(owner, parts)) => {
                     let parts = &self.parts_of(*owner)[parts.clone()];
                     let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
                         unreachable!("a sequence binds one node or more")
                     };
-                    part_range(first).start..part_range(last).end
+                    let range = part_range(first).start..part_range(last).end;
+                    // Only a view takes an item out from among the rest.
+                    let left_out = if owner.by.is_some() {
+                        self.target
+                            .children(owner.node)
+                            .filter(|child| {
+                                let inner = self.target.range(*child);
+                                range.start <= inner.start
+                                    && inner.end <= range.end
+                                    && !parts
+                                        .iter()
+                                        .any(|part| matches!(part, Part::Child(c) if c == child))
+                            })
+                            .map(|child| self.target.range(child))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    (range, left_out)
                 }
                 None => unreachable!("a complete match binds every name its pattern has"),
             })
-            .collect()
+            .unzip()
     }
 
     fn slot(&self, hole: &Hole) -> Option<usize> {
@@ -1715,30 +1884,53 @@ impl<'p, 't> Matcher<'p, 't> {
         self.slot(hole).filter(|&slot| self.compared[slot])
     }
 
-    fn parts_of(&self, node: NodeId) -> Rc<[Part<'t>]> {
-        if let Some(found) = self.parts.borrow().get(&node) {
+    /// `owner`'s parts, as [`Matcher::available`] gave them.
+    fn parts_of(&self, owner: Owner) -> Rc<[Part<'t>]> {
+        if let Some(found) = self.parts.borrow().get(&owner) {
             return Rc::clone(found);
         }
-        let made: Rc<[Part<'t>]> = parts(self.target, node).into();
-        self.parts.borrow_mut().insert(node, Rc::clone(&made));
+        let made: Rc<[Part<'t>]> = match owner.by {
+            None => parts(self.target, owner.node).into(),
+            Some(by) => view(self.pattern, self.target, by, owner.node)
+                .expect("an owner seen by a pattern node is one it finds every key in")
+                .into(),
+        };
+        self.parts.borrow_mut().insert(owner, Rc::clone(&made));
         made
     }
 
-    fn ends_of(&self, node: NodeId) -> Rc<[usize]> {
-        if let Some(found) = self.ends.borrow().get(&node) {
+    /// `node`'s parts as `wanted` matches them, with whose they are: as they stand, or, where
+    /// `wanted` has items found by their keys, with the items it finds first ([`view`]).  `None`
+    /// where some key it looks for is not among them, so that it cannot match.  Worked out
+    /// afresh each time, as a node's parts always were: only a sequence's binding keeps them,
+    /// by [`Matcher::parts_of`].
+    fn available(&self, wanted: NodeId, node: NodeId) -> Option<(Owner, Vec<Part<'t>>)> {
+        if self.list_of(Within::Node(wanted)).keyed {
+            let owner = Owner {
+                node,
+                by: Some(wanted),
+            };
+            view(self.pattern, self.target, wanted, node).map(|parts| (owner, parts))
+        } else {
+            Some((Owner::plain(node), parts(self.target, node)))
+        }
+    }
+
+    fn ends_of(&self, owner: Owner) -> Rc<[usize]> {
+        if let Some(found) = self.ends.borrow().get(&owner) {
             return Rc::clone(found);
         }
-        let made: Rc<[usize]> = list_ends(self.target, &self.parts_of(node)).into();
-        self.ends.borrow_mut().insert(node, Rc::clone(&made));
+        let made: Rc<[usize]> = list_ends(self.target, &self.parts_of(owner)).into();
+        self.ends.borrow_mut().insert(owner, Rc::clone(&made));
         made
     }
 
-    fn codes_of(&self, node: NodeId) -> Rc<Codes> {
-        if let Some(found) = self.codes.borrow().get(&node) {
+    fn codes_of(&self, owner: Owner) -> Rc<Codes> {
+        if let Some(found) = self.codes.borrow().get(&owner) {
             return Rc::clone(found);
         }
-        let made = Rc::new(Codes::new(self.target, &self.parts_of(node)));
-        self.codes.borrow_mut().insert(node, Rc::clone(&made));
+        let made = Rc::new(Codes::new(self.target, &self.parts_of(owner)));
+        self.codes.borrow_mut().insert(owner, Rc::clone(&made));
         made
     }
 
@@ -1768,7 +1960,7 @@ impl<'p, 't> Matcher<'p, 't> {
         }
         let shape = self.shape;
         let (wanted, whole) = match within {
-            Within::Node(node) => (parts(shape, node), true),
+            Within::Node(node) => (wanted_parts(self.pattern, node), true),
             Within::Run => (between_first_and_last(&parts(shape, shape.root())), false),
         };
         let sequence = |part: &Part<'_>| is_sequence(self.pattern, part);
@@ -1835,7 +2027,14 @@ impl<'p, 't> Matcher<'p, 't> {
                 Part::Token(_) => Vec::new(),
             })
             .collect();
+        let keyed = match within {
+            Within::Node(node) => shape
+                .children(node)
+                .any(|child| self.pattern.found_by_key(child)),
+            Within::Run => false,
+        };
         let made = Rc::new(List {
+            keyed,
             exports,
             segments,
             sequences: wanted.iter().any(sequence),
@@ -1861,7 +2060,9 @@ impl<'p, 't> Matcher<'p, 't> {
             return self.target.value(node) == Some(value);
         }
         let list = self.list_of(Within::Node(wanted));
-        let available = parts(self.target, node);
+        let Some((owner, available)) = self.available(wanted, node) else {
+            return false;
+        };
         // A node with nothing to compare inside it - no children, no tokens, no value - compares
         // by its text, so that an adapter that kept no token for a leaf cannot make every leaf
         // of a kind alike.
@@ -1869,7 +2070,7 @@ impl<'p, 't> Matcher<'p, 't> {
             return self.shape.source(wanted) == self.target.source(node);
         }
         let at = Place {
-            owner: node,
+            owner,
             from: 0,
             limit: available.len(),
         };
@@ -1890,9 +2091,11 @@ impl<'p, 't> Matcher<'p, 't> {
             // A node with a value holds no hole, so it has no names to export.
             return Vec::new();
         }
-        let available = parts(self.target, node);
+        let Some((owner, available)) = self.available(wanted, node) else {
+            return Vec::new();
+        };
         let place = Place {
-            owner: node,
+            owner,
             from: 0,
             limit: available.len(),
         };
@@ -2412,7 +2615,7 @@ impl<'p, 't> Matcher<'p, 't> {
         within: Within,
         list: &List<'p>,
         at: usize,
-        owner: NodeId,
+        owner: Owner,
         available: &[Part<'t>],
     ) -> Rc<[usize]> {
         let key = (within, at, owner);
@@ -2456,10 +2659,12 @@ impl<'p, 't> Matcher<'p, 't> {
             return self.target.value(node) == Some(value);
         }
         let list = self.list_of(Within::Node(wanted));
+        let Some((_, available)) = self.available(wanted, node) else {
+            return false;
+        };
         if list.sequences {
             return true;
         }
-        let available = parts(self.target, node);
         if list.wanted.is_empty() && available.is_empty() {
             return self.shape.source(wanted) == self.target.source(node);
         }
@@ -2467,7 +2672,7 @@ impl<'p, 't> Matcher<'p, 't> {
             && list
                 .wanted
                 .iter()
-                .zip(&available)
+                .zip(available.iter())
                 .all(|(wanted, here)| match (wanted, here) {
                     (Part::Token(token), Part::Token(other)) => {
                         self.shape.token_text(token) == self.target.token_text(other)
@@ -2604,7 +2809,7 @@ impl<'p, 't> Matcher<'p, 't> {
 
     /// The code of `first`'s parts and then `second`'s, numbered together and kept apart by a
     /// piece neither holds, with how far any two places in it agree.
-    fn joint(&self, first: NodeId, second: NodeId) -> Joint {
+    fn joint(&self, first: Owner, second: Owner) -> Joint {
         let same = Same { arena: self.target };
         let mut numbers: HashMap<Code<'_>, u32> = HashMap::new();
         let mut pieces = Vec::new();
@@ -3857,7 +4062,8 @@ mod trees {
 
     /// A tree written as an s-expression: `(K a b)` a node of kind `K` over its children, a word a
     /// leaf compared by its text, `;` a token, `$x`, `$_`, `$x...` and `$...` holes, and `[ ... ]`
-    /// a marked list among the enclosing node's children.
+    /// a marked list among the enclosing node's children.  A node whose kind starts with `=` is
+    /// an item found by its key, its first child.
     #[derive(Debug, Clone)]
     enum Tree {
         Node(String, Vec<Tree>),
@@ -3933,6 +4139,9 @@ mod trees {
                     render(tree, &mut spelled);
                     let kind = Kind::new(Box::leak(kind.clone().into_boxed_str()));
                     self.builder.enter(kind, self.at..self.at + spelled.len());
+                    if kind.name().starts_with('=') {
+                        self.builder.keyed();
+                    }
                     self.next += 1;
                     for child in children {
                         self.add(child);
@@ -4010,6 +4219,183 @@ mod trees {
             shown(find_with(&pattern, &target, true, &[], None)),
             shown(find_with(&pattern, &target, false, &[], None)),
         )
+    }
+
+    /// The code each named hole captured at each match of `pattern_text` over `target_text`,
+    /// with what each capture's range holds that is no part of it.
+    fn captured_with_left_out(
+        pattern_text: &str,
+        target_text: &str,
+        kept: &[&str],
+    ) -> Vec<Vec<(String, Vec<String>)>> {
+        let pattern = pattern(pattern_text);
+        let (target, _) = build(target_text);
+        let text = |range: &Range<usize>| target.text()[range.clone()].to_owned();
+        find_captured(&pattern, &target, kept)
+            .into_iter()
+            .map(|found| {
+                found
+                    .captures
+                    .iter()
+                    .zip(&found.left_out)
+                    .map(|(capture, left)| (text(capture), left.iter().map(text).collect()))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// An item found by its key meets the code's item of equal key wherever it stands, and the
+    /// pattern's other items the code's rest, in order, as though the found item had never stood
+    /// among them: the separator beside it goes with it.
+    #[test]
+    fn an_item_found_by_its_key_is_matched_wherever_it_stands() {
+        let found = |pattern: &str, target: &str| both(pattern, target).1;
+        assert_eq!(
+            found("(c (=k a 1) ; (=k b 2))", "(c (=k b 2) ; (=k a 1))"),
+            ["b 2 ; a 1"]
+        );
+        assert_eq!(
+            found("(c x ; (=k a $v))", "(c x ; (=k b 2) ; (=k a 1))"),
+            Vec::<String>::new(),
+            "an item the pattern does not spell still has to be matched"
+        );
+        assert_eq!(
+            found("(c $... ; (=k a $v))", "(c x ; (=k a 1) ; (=k b 2))"),
+            ["x ; a 1 ; b 2"]
+        );
+        assert_eq!(
+            found("(c (=k a $v) ; $...)", "(c x ; (=k b 2) ; (=k a 1))"),
+            ["x ; b 2 ; a 1"],
+            "a found item's place in the pattern says nothing"
+        );
+        assert_eq!(
+            found("(c $... ; (=k a $v))", "(c (=k a 1))"),
+            Vec::<String>::new(),
+            "a sequence still takes one item or more"
+        );
+        assert_eq!(
+            found("(c (=k a 1))", "(c (=k b 1))"),
+            Vec::<String>::new(),
+            "a key that is not there matches nothing"
+        );
+        for (pattern, target) in [
+            ("(c (=k a $v) ; (=k a $w))", "(c (=k a 1) ; (=k a 2))"),
+            ("(c $p... ; (=k a $v))", "(c (=k b 1) ; (=k a 1) ; y)"),
+            ("(c (=k a $v) ; $v)", "(c 1 ; (=k a 1))"),
+        ] {
+            let (fast, slow) = both(pattern, target);
+            assert_eq!(fast, slow, "{pattern} over {target}");
+            assert_eq!(slow.len(), 1, "{pattern} over {target}");
+        }
+    }
+
+    /// A key with a hole in it could be any key, so its item keeps its place, as any item does.
+    #[test]
+    fn an_item_whose_key_holds_a_hole_keeps_its_place() {
+        let pattern = pattern("(c (=k $k 1) ; (=k b 2))");
+        let nodes: Vec<NodeId> = pattern.arena().nodes().collect();
+        let keyed: Vec<bool> = nodes
+            .iter()
+            .map(|node| pattern.found_by_key(*node))
+            .collect();
+        assert_eq!(keyed.iter().filter(|k| **k).count(), 1);
+        // It keeps its place among the items not found by their keys.
+        let (_, slow) = both("(c (=k $k 1) ; x)", "(c x ; (=k a 1))");
+        assert_eq!(slow, Vec::<String>::new());
+        let (_, slow) = both("(c (=k $k 1) ; x)", "(c (=k a 1) ; x)");
+        assert_eq!(slow.len(), 1);
+        // Where the found item stands, wherever that is, takes nothing from its place.
+        let (_, slow) = both("(c (=k $k 1) ; (=k b 2))", "(c (=k b 2) ; (=k a 1))");
+        assert_eq!(slow.len(), 1);
+    }
+
+    /// The first item of equal key not already found is the one a found item meets: a key the
+    /// code repeats is met in order, never two found items to one.
+    #[test]
+    fn a_repeated_key_is_met_in_order() {
+        let (_, slow) = both("(c (=k a 2))", "(c (=k a 1) ; (=k a 2))");
+        assert_eq!(
+            slow,
+            Vec::<String>::new(),
+            "the first a is the one met, and it holds 1"
+        );
+        let (_, slow) = both("(c (=k a $v) ; (=k a 2))", "(c (=k a 1) ; (=k a 2))");
+        assert_eq!(slow.len(), 1);
+    }
+
+    /// A sequence that took the items on both sides of a found one captures from its first item
+    /// to its last, and says the found item inside that range is no part of it.
+    #[test]
+    fn a_sequence_around_a_found_item_says_what_it_left_out() {
+        assert_eq!(
+            captured_with_left_out("(c $p... ; (=k a $v))", "(c x ; (=k a 1) ; y)", &["p", "v"]),
+            [[
+                ("x ; a 1 ; y".to_owned(), vec!["a 1".to_owned()]),
+                ("1".to_owned(), Vec::new()),
+            ]]
+        );
+        assert_eq!(
+            captured_with_left_out("(c $p... ; (=k a $v))", "(c x ; y ; (=k a 1))", &["p"]),
+            [[("x ; y".to_owned(), Vec::new())]]
+        );
+    }
+
+    /// A name a found item holding a sequence shares with an item before it is refused: the
+    /// found item is matched first, and the search orders a name's ways by where it is written.
+    #[test]
+    fn a_name_shared_with_a_found_item_holding_a_sequence_before_it_is_refused() {
+        assert!(
+            pattern("(c (g $a...) ; (=k a (g $a...)))")
+                .shared_with_key()
+                .is_some()
+        );
+        assert!(
+            pattern("(c (=k a (g $a...)) ; (g $a...))")
+                .shared_with_key()
+                .is_none(),
+            "an item after it is matched after it, as written"
+        );
+        assert!(
+            pattern("(c $a ; (=k a $a))").shared_with_key().is_none(),
+            "a found item with no sequence binds each name one way"
+        );
+    }
+
+    /// The parts a match takes: found items first, and the rest less what separated them, with
+    /// the tokens before the first child and after the last kept, as a call's brackets are.
+    #[test]
+    fn found_items_are_taken_first_with_their_separators() {
+        let (arena, _) = build("(c ; w ; x ; y ; z ;)");
+        let call = arena.children(arena.root()).next().unwrap();
+        let all = parts(&arena, call);
+        let shown = |out: Vec<Part<'_>>| -> String {
+            out.iter()
+                .map(|part| match part {
+                    Part::Child(child) => arena.source(*child).to_owned(),
+                    Part::Token(token) => arena.token_text(token).to_owned(),
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let child = |word: &str| {
+            all.iter()
+                .position(|part| matches!(part, Part::Child(c) if arena.source(*c) == word))
+                .unwrap()
+        };
+        assert_eq!(shown(taken_first(&all, &[child("y")])), "y ; w ; x ; z ;");
+        assert_eq!(shown(taken_first(&all, &[child("w")])), "w ; x ; y ; z ;");
+        assert_eq!(shown(taken_first(&all, &[child("z")])), "z ; w ; x ; y ;");
+        assert_eq!(
+            shown(taken_first(&all, &[child("z"), child("w")])),
+            "z w ; x ; y ;"
+        );
+        assert_eq!(
+            shown(taken_first(
+                &all,
+                &[child("w"), child("x"), child("y"), child("z")]
+            )),
+            "w x y z ; ;"
+        );
     }
 
     /// Where fixed code could stand is judged by kinds, not by matching with nothing bound: here
@@ -4105,7 +4491,10 @@ mod trees {
         ));
     }
 
-    fn pattern_item(depth: u32) -> BoxedStrategy<String> {
+    /// A pattern's item, with items found by their keys among them where `keyed`.  The cost
+    /// check's corpus is generated without them, so that its recorded verdicts stand, and the
+    /// properties with them.
+    fn pattern_item(depth: u32, keyed: bool) -> BoxedStrategy<String> {
         let leaf = prop_oneof![
             4 => prop_oneof![Just("x"), Just("y")].prop_map(str::to_owned),
             1 => prop_oneof![Just("$a"), Just("$b"), Just("$_")].prop_map(str::to_owned),
@@ -4117,8 +4506,13 @@ mod trees {
         }
         prop_oneof![
             4 => leaf,
-            1 => prop::collection::vec(pattern_item(depth - 1), 1..5)
+            1 => prop::collection::vec(pattern_item(depth - 1, keyed), 1..5)
                 .prop_map(|items| format!("(g {})", trimmed(&items))),
+            u32::from(keyed) => (
+                prop_oneof![Just("x"), Just("y"), Just("$a")],
+                pattern_item(depth - 1, keyed)
+            )
+                .prop_map(|(key, value)| format!("(=k {key} {value})")),
         ]
         .boxed()
     }
@@ -4135,6 +4529,8 @@ mod trees {
             3 => leaf,
             1 => prop::collection::vec(target_item(depth - 1), 1..6)
                 .prop_map(|items| format!("(g {})", trimmed(&items))),
+            1 => (prop_oneof![Just("x"), Just("y")], target_item(depth - 1))
+                .prop_map(|(key, value)| format!("(=k {key} {value})")),
             1 => prop::collection::vec(target_item(depth - 1), 1..6)
                 .prop_map(|items| format!("[{}]", trimmed(&items))),
         ]
@@ -4190,9 +4586,13 @@ mod trees {
             if shape.kind(wanted) != self.target.kind(node) {
                 return false;
             }
-            // The trees built here carry no values, so none is compared.
-            let wanted_parts = parts(shape, wanted);
-            let node_parts = parts(self.target, node);
+            // The trees built here carry no values, so none is compared.  An item found by its
+            // key meets the code's item of that key, wherever it stands, by the view the matcher
+            // uses, which the tests of `view` hold to the rule.
+            let wanted_parts = wanted_parts(self.pattern, wanted);
+            let Some(node_parts) = view(self.pattern, self.target, wanted, node) else {
+                return false;
+            };
             if wanted_parts.is_empty() && node_parts.is_empty() {
                 return shape.source(wanted) == self.target.source(node) && then(held);
             }
@@ -4767,7 +5167,7 @@ mod trees {
 
         #[test]
         fn remembering_finds_what_backtracking_finds_in_nested_trees(
-            pattern in prop::collection::vec(pattern_item(2), 1..7),
+            pattern in prop::collection::vec(pattern_item(2, true), 1..7),
             target in prop::collection::vec(target_item(2), 1..12),
         ) {
             let pattern = format!("(D {})", trimmed(&pattern));
@@ -4791,7 +5191,7 @@ mod trees {
         /// tested name passes - here, has a given length - so no way of binding it is missed.
         #[test]
         fn a_where_keeps_what_the_oracle_finds_a_passing_way_for(
-            pattern in prop::collection::vec(pattern_item(2), 1..7),
+            pattern in prop::collection::vec(pattern_item(2, true), 1..7),
             target in prop::collection::vec(target_item(2), 1..12),
             length in 1usize..5,
         ) {
@@ -4832,7 +5232,7 @@ mod trees {
         /// The same over a run of statements, where a match's end is a way's too.
         #[test]
         fn a_where_over_a_run_keeps_what_the_oracle_finds_a_passing_way_for(
-            pattern in prop::collection::vec(pattern_item(2), 2..7),
+            pattern in prop::collection::vec(pattern_item(2, true), 2..7),
             target in prop::collection::vec(target_item(2), 1..12),
             length in 1usize..5,
         ) {
@@ -5065,7 +5465,7 @@ mod trees {
         /// never holds is still met in time.
         #[test]
         fn no_accepted_pattern_costs_more_than_the_square(
-            items in prop::collection::vec(pattern_item(3), 1..10),
+            items in prop::collection::vec(pattern_item(3, true), 1..10),
             run in any::<bool>(),
         ) {
             let items = trimmed(&items);
@@ -5127,7 +5527,7 @@ mod trees {
         );
         let mut patterns = BTreeSet::new();
         for _ in 0..1000 {
-            let strategy = prop::collection::vec(pattern_item(2), 1..7);
+            let strategy = prop::collection::vec(pattern_item(2, false), 1..7);
             let items = trimmed(&strategy.new_tree(&mut runner).unwrap().current());
             patterns.insert(format!("(D {items})"));
             // A pattern compiler refuses a pattern of nothing but holes.

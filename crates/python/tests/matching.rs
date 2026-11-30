@@ -451,7 +451,7 @@ fn a_sequence_at_the_edge_of_statements_is_refused_rather_than_taking_the_block(
 fn a_run_whose_search_would_grow_faster_than_quadratic_is_refused() {
     // Two sequences together: nothing settles how many statements each takes.
     match compile_pattern("w()\n$a...\n$b...\nx()\n") {
-        Err(PatternError::SequencesTogether { name, offset }) => {
+        Err(PatternError::SequencesTogether { name, offset, .. }) => {
             assert_eq!((name.as_deref(), offset), (Some("b"), 10));
         }
         other => panic!("{other:?}"),
@@ -928,4 +928,86 @@ fn several_decorators_alone_are_refused_and_an_error_is_the_patterns_own() {
     assert_eq!(err.offset(), Some(1));
     let err = compile_pattern("@a\nx = 1").unwrap_err();
     assert!(matches!(err, PatternError::Invalid { .. }), "{err:?}");
+}
+
+#[test]
+fn a_keyword_argument_with_its_name_written_is_found_wherever_it_stands() {
+    let source =
+        "run(cmd, timeout=5)\nrun(cmd, check=True, timeout=5, text=True)\nrun(timeout=5)\n";
+    let all = [
+        "run(cmd, timeout=5)",
+        "run(cmd, check=True, timeout=5, text=True)",
+    ];
+    assert_eq!(matches("run($..., timeout=$t)", source), all);
+    // Where it is written says nothing, so the sequence may be written on either side.
+    assert_eq!(matches("run(timeout=$t, $...)", source), all);
+    // A sequence still takes one argument or more.
+    assert_eq!(matches("run(timeout=$t)", source), ["run(timeout=5)"]);
+    // Two keyword arguments match in either order, and every argument is still spelt.
+    assert_eq!(
+        matches(
+            "f(a=$x, b=$y)",
+            "f(b=2, a=1)\nf(a=1, b=2)\nf(a=1, b=2, c=3)\n"
+        ),
+        ["f(b=2, a=1)", "f(a=1, b=2)"]
+    );
+    // The positional arguments and the rest keep their order.
+    assert_eq!(
+        matches(
+            "f(x, y, k=$v)",
+            "f(k=1, *[x, y])\nf(x, y, k=1)\nf(y, x, k=1)\n"
+        ),
+        ["f(x, y, k=1)"]
+    );
+}
+
+#[test]
+fn a_keyword_argument_whose_name_is_a_hole_or_that_unpacks_keeps_its_place() {
+    assert_eq!(
+        matches("f($k=1, $...)", "f(a=1, b=2)\nf(b=2, a=1)\n"),
+        ["f(a=1, b=2)"]
+    );
+    assert_eq!(
+        matches("f(**$m, a=$v)", "f(**kw, a=1)\nf(a=1, **kw)\n"),
+        ["f(**kw, a=1)", "f(a=1, **kw)"]
+    );
+}
+
+#[test]
+fn a_hole_may_follow_a_keyword_argument_in_a_pattern() {
+    // Python refuses a positional argument there, but a hole stands for arguments of any kind.
+    assert_eq!(
+        matches(
+            "f(a=1, $x, $y)",
+            "f(a=1, b=2, c=3)\nf(x, **kw, a=1)\nf(a=1, b=2)\n"
+        ),
+        ["f(a=1, b=2, c=3)", "f(x, **kw, a=1)"]
+    );
+}
+
+#[test]
+fn sequences_divided_only_by_a_found_keyword_stand_together() {
+    match compile_pattern("run($a..., timeout=$t, $b...)") {
+        Err(
+            err @ PatternError::SequencesTogether {
+                across_key: true, ..
+            },
+        ) => {
+            assert_eq!(err.offset(), Some(23));
+            assert!(err.to_string().contains("divides nothing"), "{err}");
+        }
+        other => panic!("{other:?}"),
+    }
+    // A keyword whose name is a hole keeps its place, and so divides them.
+    assert!(compile_pattern("run($a..., $k=$t, $b...)").is_ok());
+}
+
+#[test]
+fn a_name_shared_with_a_found_keyword_holding_a_sequence_before_it_is_refused() {
+    match compile_pattern("g([$a...], k=[$a...])") {
+        Err(err @ PatternError::SharedWithKey { .. }) => assert_eq!(err.offset(), Some(3)),
+        other => panic!("{other:?}"),
+    }
+    assert!(compile_pattern("g(k=[$a...], m=[$a...])").is_ok());
+    assert!(compile_pattern("g($a, k=$a)").is_ok());
 }

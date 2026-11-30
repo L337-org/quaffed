@@ -27,6 +27,9 @@ as quaff's own reading of a file's bytes, is added deliberately.
   name.  A statement holds a block where a statement stands inside it.
 - **A value in place of children.**  A node may compare by a value instead of its parts: a string
   literal's content, so its quotes and prefix take no part.
+- **Items found by their key.**  An adapter marks an item whose place among its siblings means
+  nothing, such as Python's keyword argument, as keyed (`Builder::keyed`); its first child is its
+  key (`Arena::key`).
 
 ## What the ranges mean
 
@@ -82,8 +85,21 @@ included.  `src/matching.rs` holds the details; its module comment is the place 
   layout, and whatever else the language's meaning does not depend on, such as Python's
   parentheses that only wrap an expression.  The matcher knows no language.
 
+**An item found by its key** (`Pattern::found_by_key`) is a pattern's keyed item whose key holds
+no hole.  It meets the first of the code's items, among the same node's children, whose key is
+equal code, wherever that stands, and the pattern's other items match what is left, in order.  It
+is built as a reordering, so that nothing else in the matcher changes: the pattern node's parts
+(`wanted_parts`) and the code node's (`view`) are each taken with the found items first, in the
+order the pattern writes them, and the rest after them, less the separators the found items
+leave (`taken_first`).  The lists then match as any list does, with every shortcut, memory and
+count of cost unchanged; a code node's parts seen this way are kept by an `Owner`, the node and
+the pattern node that sees it, since two pattern nodes can see one code node differently.  A key
+with a hole in it could be any key, so its item keeps its place.  A sequence that took the items
+on both sides of a found one captures from its first item to its last, so `Captured::left_out`
+says which found items inside that range are no part of it.
+
 A sequence hole takes the fewest children that let the rest match, and at least one.  The
-compiler enforces two limits, and `find` panics on a pattern that breaks either, as a defect in
+compiler enforces three limits, and `find` panics on a pattern that breaks any, as a defect in
 its compiler:
 
 - **A sequence hole may not start or end a run of statements** (`Pattern::unbounded_sequence`):
@@ -105,6 +121,10 @@ its compiler:
   Unbounded choices would make this pattern matching with variables, which is NP-complete.  A
   fixed corpus of generated patterns records each verdict, and a property test holds what is
   accepted to quadratic growth over fresh ones: see the cost check's corpus in `testing.md`.
+- **A found item holding a sequence shares no name with an item before it** in its list
+  (`Pattern::shared_with_key`).  The found item is matched first, but the search orders the ways
+  of binding a name by where the name is written, so the items before it would never ask it for
+  another way.
 
 The matcher remembers outcomes rather than retrying every length (`List`), compares bound code
 with hashes and a longest-common-prefix table (`Codes`, `Common`, and `Joint` for code in two
@@ -222,8 +242,11 @@ means where files of several languages are in scope.
    that change nothing, but Clang keeps a node for C++'s, because `decltype((x))` is not
    `decltype(x)`.  Brackets that wrap an expression may still carry meaning, and then they take
    part.
-6. Refuse a pattern `Pattern::unbounded_sequence` or `Pattern::costly` names, with an error that
-   says where the hole is, since `find` panics on one.
+6. Refuse a pattern `Pattern::unbounded_sequence`, `Pattern::costly` or
+   `Pattern::shared_with_key` names, with an error that says where the hole is, since `find`
+   panics on one.  Mark as keyed (`Builder::keyed`) each item whose place the language gives no
+   meaning, with its key as its first child, and refuse two sequences with only found items
+   between them as standing together.
 7. Implement `FrontEnd` for it in the adapter, answering each question in the language's own
    terms.  Take a default only where it is the truth for the language.  Where the language
    declares its encoding in its own text, answer `declared_encoding` and `decode` as its own

@@ -683,6 +683,39 @@ does quaff:
 `-p '    f($x)'` is refused with `Unexpected indentation`.  Take the indentation off; a pattern
 matches the same code at any depth.
 
+### Items found by their name
+
+**An item whose place means nothing is found by its name, wherever it stands.**  Where a
+language gives an item's place among its neighbours no meaning, such as a keyword argument in a
+Python call, a pattern that writes the item's name finds it in any place, and the pattern's other
+items match what is left, in order.  So a sequence on either side of it takes the rest:
+
+```
+$ quaff -p 'lookup(default=$d, $...)' src/app.py
+src/app.py:16:12-17:32: lookup(request.args["id"], default=None,)
+```
+
+`lookup($..., default=$d)` means the same, and `f(a=$x, b=$y)` matches `f(b=2, a=1)`.  Every
+item is still spelt, by a hole if nothing else: `f(a=$x)` does not match `f(a=1, b=2)`, and a
+sequence still takes one item or more, so `f($..., a=$x)` does not match `f(a=1)`.  An item whose
+name is a hole, `f($k=1)`, could be any item, so it keeps its place.  Which items each language
+finds by their name is listed under [Which files](#which-files).
+
+**An item found by its name divides nothing**, since it is not where it is written, so two
+sequences with only such items between them stand together, and are refused, exit 3:
+
+```
+$ quaff -p 'lookup($a..., default=$d, $b...)' src/app.py
+quaff: -p, at character 27: "$b..." stands with another sequence in the same list, since what is between them is found by its key wherever it stands, as a keyword argument with its name written is, and so divides nothing: use one sequence, as in "f($..., key=$v)", which finds the key in any place
+[exit 3]
+```
+
+**A name used in an item found by its name that holds a sequence may not be used in an item
+before it** in the same list, such as `g([$a...], k=[$a...])`, refused, exit 3.  The item found
+by its name is matched first, and the sequence in it could bind the name in more than one way,
+which the search would not try again for the items before it.  Give one of the two a name of its
+own.
+
 ### What takes no part in a match
 
 **Comments, whitespace, line breaks and indentation:**
@@ -856,6 +889,12 @@ A file in one of these has structural support.
 - **A Python file Python refuses to read cannot be parsed**: a bad encoding declaration, or a
   byte its encoding does not have.  Nor, to quaff, can one in an encoding Python reads and quaff
   does not, such as GBK.  Either refuses a structural search, as above.
+
+**A keyword argument with its name written is found by its name**, wherever it stands among a
+call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a
+positional argument after a keyword argument, but a pattern may put a hole there, since a hole
+stands for arguments of any kind: `f(a=1, $x)` matches `f(b=2, a=1)`.  A keyword argument whose
+name is a hole, `$k=1`, and an unpacked mapping, `**kwargs`, keep their places.
 
 **In Python, what Python's own tree of the code does not record takes no part in a match:**
 
@@ -1489,7 +1528,13 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   matches `x < y == z`, taking `==` into `$b...`, and `$a + $b...` is refused.
 - **Two sequences may not stand together in any list** - statements, arguments, elements,
   parameters - since nothing says how many items each takes: `f($a..., $b...)` is refused, and
-  `f($a..., x, $b...)` is fine.
+  `f($a..., x, $b...)` is fine.  An item found by its name divides nothing, so
+  `f($a..., k=$v, $b...)` is refused too: `f($..., k=$v)` finds `k` in any place.
+- **An item found by its name is met by the first of the code's items with that name**, where
+  the code repeats one, which Python refuses to run.  So `f(a=2)` does not match `f(a=1, a=2)`.
+- **Two names used twice compare code as written**, so where a name holds a call, keyword
+  arguments in another order are other code: `g($x, $x)` does not match
+  `g(f(a=1, b=2), f(b=2, a=1))`, though `f(a=$p, b=$q)` matches both calls.
 - **A search may depend on at most two places at once where it can go more than one way** - where a
   sequence stops, or where a run of statements starts.  Matching patterns with names used more than
   once is, in general, a problem no algorithm solves quickly, so the pattern is refused where its

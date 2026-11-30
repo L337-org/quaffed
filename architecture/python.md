@@ -72,6 +72,16 @@ of them could not be kept to one definition's, and several are refused
 (`PatternError::SeveralDecorators`).  A rewrite template may be a decorator alone too, parsed the
 same way for its sites.
 
+**A keyword argument with its name written is found by its name** (`src/parse.rs` marks it
+keyed, its `Identifier` its key), since Python gives its place no meaning; `**mapping` has no name
+and keeps its place.  Python refuses a positional argument after a keyword argument, but a hole
+there stands for arguments of any kind, so where Ruff refuses an argument as following a keyword
+argument and a placeholder stands there, `starred_where_refused` puts `*` before that placeholder,
+which Python allows anywhere among a call's arguments, and parses again; the hole is then the
+starred argument.  A sequence whose item before it, past any found items, is a sequence is
+refused as standing with it (`PatternError::SequencesTogether`, `across_key`), and a name a
+found item holding a sequence shares with an item before it as `PatternError::SharedWithKey`.
+
 **Which places are lists is Python's** (`src/lists.rs`): a block's statements, a call's arguments,
 the parameters on each side of a `/` or `*`, and the rest that `lists`'s doc comment names, read
 from the fields of Ruff's tree for the pattern.  A list follows the tree's shape, which is
