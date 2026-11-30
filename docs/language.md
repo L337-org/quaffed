@@ -1530,8 +1530,10 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   parameters - since nothing says how many items each takes: `f($a..., $b...)` is refused, and
   `f($a..., x, $b...)` is fine.  An item found by its name divides nothing, so
   `f($a..., k=$v, $b...)` is refused too: `f($..., k=$v)` finds `k` in any place.
-- **An item found by its name is met by the first of the code's items with that name**, where
-  the code repeats one, which Python refuses to run.  So `f(a=2)` does not match `f(a=1, a=2)`.
+- **Where the code repeats a name, an item found by that name may meet any of the items with
+  it**, though Python refuses to run such code: `f(a=2, $x)` matches `f(a=1, a=2)`.  Every item
+  is still spelt, so `f(a=2)` does not.  The ways of meeting the repeats multiply, so such code
+  costs more to search than any other.
 - **A name used twice compares items found by their names in any order** inside what it holds, so
   `g($x, $x)` matches `g(f(a=1, b=2), f(b=2, a=1))`.  **A sequence used twice compares its own
   items in the order written**, so `f($s...) + g($s...)` does not match

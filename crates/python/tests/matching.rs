@@ -1049,3 +1049,10 @@ fn a_name_used_twice_ignores_keyword_order_inside_a_node_but_a_sequence_does_not
         ["f(a=1, b=2) + g(a=1, b=2)"]
     );
 }
+
+#[test]
+fn a_repeated_keyword_may_be_met_by_any_of_its_arguments() {
+    // Python refuses to run such a call, but its code holds what the pattern spells.
+    assert_eq!(matches("f(a=2, $x)", "f(a=1, a=2)\n"), ["f(a=1, a=2)"]);
+    assert_eq!(matches("f(a=2)", "f(a=1, a=2)\n"), none());
+}

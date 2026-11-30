@@ -89,17 +89,21 @@ included.  `src/matching.rs` holds the details; its module comment is the place 
   parentheses that only wrap an expression.  The matcher knows no language.
 
 **An item found by its key** (`Pattern::found_by_key`) is a pattern's keyed item whose key holds
-no hole.  It meets the first of the code's items, among the same node's children, whose key is
-equal code, wherever that stands, and the pattern's other items match what is left, in order.  It
+no hole.  It meets one of the code's items, among the same node's children, whose key is
+equal code, wherever that stands, and where the code repeats a key each of those is tried in turn
+(`views`, one `Owner::way` each), and the pattern's other items match what is left, in order.  It
 is built as a reordering, so that nothing else in the matcher changes: the pattern node's parts
-(`wanted_parts`) and the code node's (`view`) are each taken with the found items first, in the
+(`wanted_parts`) and the code node's (`views`) are each taken with the found items first, in the
 order the pattern writes them, and the rest after them, less the separators the found items
 leave (`taken_first`).  The lists then match as any list does, with every shortcut, memory and
 count of cost unchanged; a code node's parts seen this way are kept by an `Owner`, the node and
 the pattern node that sees it, since two pattern nodes can see one code node differently.  A key
 with a hole in it could be any key, so its item keeps its place.  A sequence that took the items
 on both sides of a found one captures from its first item to its last, so `Captured::left_out`
-says which found items inside that range are no part of it.
+says which found items inside that range are no part of it.  The cost check does not count the
+ways of meeting a repeated key: code that repeats none has one way, and code that does is code a
+language such as Python refuses to run, which costs more to search than any other, as
+`docs/language.md` says.
 
 A sequence hole takes the fewest children that let the rest match, and at least one.  The
 compiler enforces three limits, and `find` panics on a pattern that breaks any, as a defect in

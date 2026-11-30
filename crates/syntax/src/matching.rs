@@ -695,37 +695,74 @@ fn wanted_parts(pattern: &Pattern, node: NodeId) -> Vec<Part<'_>> {
     }
 }
 
-/// `node`'s parts as `wanted`, a pattern node, matches them: for each of its items found by its
-/// key, in the order written, the first of `node`'s children not yet taken whose key is equal
-/// code, put first, and the rest after them as [`taken_first`] leaves them; or `None` where
-/// some key is not there, so that `wanted` cannot match.  A pattern node with no item found by
-/// its key sees the parts as they stand.
-fn view<'t>(
+/// Each way `node`'s parts can be seen as `wanted`, a pattern node, matches them, in order of
+/// preference: for each of its items found by its key, in the order written, one of `node`'s
+/// children not yet taken whose key is equal code, put first, and the rest after them as
+/// [`taken_first`] leaves them.  None where some key is not there, so that `wanted` cannot match.
+/// A pattern node with no item found by its key sees the parts as they stand, one way.
+///
+/// Where the code repeats a key, which a language may refuse to run, each of its items is a way
+/// the found item may meet, the first first, so that a pattern finds what the code holds wherever
+/// it is: the ways multiply with the repeats, and code that repeats no key has at most one.
+fn views<'t>(
     pattern: &Pattern,
     target: &'t Arena<'_>,
     wanted: NodeId,
     node: NodeId,
-) -> Option<Vec<Part<'t>>> {
+) -> Vec<Vec<Part<'t>>> {
     let shape = pattern.arena();
     let all = parts(target, node);
-    let mut taken: Vec<usize> = Vec::new();
-    for item in shape.children(wanted) {
-        if !pattern.found_by_key(item) {
+    let keys: Vec<NodeId> = shape
+        .children(wanted)
+        .filter(|item| pattern.found_by_key(*item))
+        .map(|item| shape.key(item).expect("an item found by its key has one"))
+        .collect();
+    if keys.is_empty() {
+        return vec![all];
+    }
+    // For each key, the places among the parts of the items it can meet.
+    let candidates: Vec<Vec<usize>> = keys
+        .iter()
+        .map(|&key| {
+            all.iter()
+                .enumerate()
+                .filter(|(_, part)| matches!(part, Part::Child(child)
+                    if target.key(*child).is_some_and(|other| equal_code(shape, key, target, other))))
+                .map(|(i, _)| i)
+                .collect()
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut taken = Vec::new();
+    every_way(&candidates, &mut taken, &mut |taken| {
+        out.push(taken_first(&all, taken));
+    });
+    out
+}
+
+/// Whether two ways of binding names bind each to the same place.
+fn same_way(a: &[(usize, Bound)], b: &[(usize, Bound)]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((x, one), (y, other))| x == y && one.key() == other.key())
+}
+
+/// Calls `found` with each way of choosing, for each list of `candidates` in order, one place
+/// no earlier list's choice took, earlier places first.
+fn every_way(candidates: &[Vec<usize>], taken: &mut Vec<usize>, found: &mut dyn FnMut(&[usize])) {
+    let Some((first, rest)) = candidates.split_first() else {
+        found(taken);
+        return;
+    };
+    for &place in first {
+        if taken.contains(&place) {
             continue;
         }
-        let key = shape.key(item).expect("an item found by its key has one");
-        let at = all.iter().enumerate().position(|(i, part)| {
-            !taken.contains(&i)
-                && matches!(part, Part::Child(child)
-                    if target.key(*child).is_some_and(|other| equal_code(shape, key, target, other)))
-        })?;
-        taken.push(at);
+        taken.push(place);
+        every_way(rest, taken, found);
+        taken.pop();
     }
-    Some(if taken.is_empty() {
-        all
-    } else {
-        taken_first(&all, &taken)
-    })
 }
 
 /// `all`, a node's parts, with the children at `taken` first, in that order, and then the rest as
@@ -1437,12 +1474,18 @@ enum Within {
 struct Owner {
     node: NodeId,
     by: Option<NodeId>,
+    /// Which of [`views`]' ways of meeting `by`'s keys, where the code repeats one.
+    way: usize,
 }
 
 impl Owner {
     /// `node`'s parts as they stand.
     fn plain(node: NodeId) -> Owner {
-        Owner { node, by: None }
+        Owner {
+            node,
+            by: None,
+            way: 0,
+        }
     }
 }
 
@@ -1890,28 +1933,35 @@ impl<'p, 't> Matcher<'p, 't> {
         }
         let made: Rc<[Part<'t>]> = match owner.by {
             None => parts(self.target, owner.node).into(),
-            Some(by) => view(self.pattern, self.target, by, owner.node)
-                .expect("an owner seen by a pattern node is one it finds every key in")
+            Some(by) => views(self.pattern, self.target, by, owner.node)
+                .swap_remove(owner.way)
                 .into(),
         };
         self.parts.borrow_mut().insert(owner, Rc::clone(&made));
         made
     }
 
-    /// `node`'s parts as `wanted` matches them, with whose they are: as they stand, or, where
-    /// `wanted` has items found by their keys, with the items it finds first ([`view`]).  `None`
-    /// where some key it looks for is not among them, so that it cannot match.  Worked out
-    /// afresh each time, as a node's parts always were: only a sequence's binding keeps them,
-    /// by [`Matcher::parts_of`].
-    fn available(&self, wanted: NodeId, node: NodeId) -> Option<(Owner, Vec<Part<'t>>)> {
+    /// Each way `node`'s parts can be seen as `wanted` matches them, with whose they are: as
+    /// they stand, or, where `wanted` has items found by their keys, with the items it finds
+    /// first ([`views`]).  None where some key it looks for is not among them, so that it cannot
+    /// match.  Worked out afresh each time, as a node's parts always were: only a sequence's
+    /// binding keeps them, by [`Matcher::parts_of`].
+    fn available(&self, wanted: NodeId, node: NodeId) -> Vec<(Owner, Vec<Part<'t>>)> {
         if self.list_of(Within::Node(wanted)).keyed {
-            let owner = Owner {
-                node,
-                by: Some(wanted),
-            };
-            view(self.pattern, self.target, wanted, node).map(|parts| (owner, parts))
+            views(self.pattern, self.target, wanted, node)
+                .into_iter()
+                .enumerate()
+                .map(|(way, parts)| {
+                    let owner = Owner {
+                        node,
+                        by: Some(wanted),
+                        way,
+                    };
+                    (owner, parts)
+                })
+                .collect()
         } else {
-            Some((Owner::plain(node), parts(self.target, node)))
+            vec![(Owner::plain(node), parts(self.target, node))]
         }
     }
 
@@ -2059,22 +2109,34 @@ impl<'p, 't> Matcher<'p, 't> {
             return self.target.value(node) == Some(value);
         }
         let list = self.list_of(Within::Node(wanted));
-        let Some((owner, available)) = self.available(wanted, node) else {
-            return false;
-        };
-        // A node with nothing to compare inside it - no children, no tokens, no value - compares
-        // by its text, so that an adapter that kept no token for a leaf cannot make every leaf
-        // of a kind alike.
-        if list.wanted.is_empty() && available.is_empty() {
-            return self.shape.source(wanted) == self.target.source(node);
+        let seen = self.available(wanted, node);
+        // Only where the code repeats a key is there more than one way to see it, and then a way
+        // that fails must leave the bindings as it found them for the next.
+        let several = seen.len() > 1;
+        for (owner, available) in seen {
+            // A node with nothing to compare inside it - no children, no tokens, no value -
+            // compares by its text, so that an adapter that kept no token for a leaf cannot make
+            // every leaf of a kind alike.
+            if list.wanted.is_empty() && available.is_empty() {
+                return self.shape.source(wanted) == self.target.source(node);
+            }
+            let at = Place {
+                owner,
+                from: 0,
+                limit: available.len(),
+            };
+            let before = several.then(|| bindings.clone());
+            if self
+                .list(Within::Node(wanted), at, &available, 0, bindings)
+                .is_some()
+            {
+                return true;
+            }
+            if let Some(before) = before {
+                *bindings = before;
+            }
         }
-        let at = Place {
-            owner,
-            from: 0,
-            limit: available.len(),
-        };
-        self.list(Within::Node(wanted), at, &available, 0, bindings)
-            .is_some()
+        false
     }
 
     /// Each way `wanted` matches `node` that binds the names `exports` holds differently, in
@@ -2090,30 +2152,37 @@ impl<'p, 't> Matcher<'p, 't> {
             // A node with a value holds no hole, so it has no names to export.
             return Vec::new();
         }
-        let Some((owner, available)) = self.available(wanted, node) else {
-            return Vec::new();
-        };
-        let place = Place {
-            owner,
-            from: 0,
-            limit: available.len(),
-        };
-        self.ways(
-            Within::Node(wanted),
-            place,
-            &available,
-            0,
-            bindings.clone(),
-            exports,
-        )
-        .iter()
-        .map(|(way, _)| {
-            way.iter()
-                .zip(exports)
-                .filter_map(|(bound, &slot)| bound.clone().map(|bound| (slot, bound)))
-                .collect()
-        })
-        .collect()
+        let mut out: Vec<Vec<(usize, Bound)>> = Vec::new();
+        for (owner, available) in self.available(wanted, node) {
+            let place = Place {
+                owner,
+                from: 0,
+                limit: available.len(),
+            };
+            for (way, _) in self
+                .ways(
+                    Within::Node(wanted),
+                    place,
+                    &available,
+                    0,
+                    bindings.clone(),
+                    exports,
+                )
+                .iter()
+            {
+                let way: Vec<(usize, Bound)> = way
+                    .iter()
+                    .zip(exports)
+                    .filter_map(|(bound, &slot)| bound.clone().map(|bound| (slot, bound)))
+                    .collect();
+                // Another way of seeing the code may bind the names the same: the first found
+                // is the one preferred.
+                if !out.iter().any(|earlier| same_way(earlier, &way)) {
+                    out.push(way);
+                }
+            }
+        }
+        out
     }
 
     /// Every way the list's parts from `at` onwards match the code from `place.from` that binds
@@ -2658,15 +2727,23 @@ impl<'p, 't> Matcher<'p, 't> {
             return self.target.value(node) == Some(value);
         }
         let list = self.list_of(Within::Node(wanted));
-        let Some((_, available)) = self.available(wanted, node) else {
+        let seen = self.available(wanted, node);
+        if seen.is_empty() {
             return false;
-        };
+        }
         if list.sequences {
             return true;
         }
-        if list.wanted.is_empty() && available.is_empty() {
+        if list.wanted.is_empty() && seen.iter().all(|(_, available)| available.is_empty()) {
             return self.shape.source(wanted) == self.target.source(node);
         }
+        seen.iter()
+            .any(|(_, available)| self.could_match_parts(&list, available))
+    }
+
+    /// Whether `list`'s parts, which hold no sequence, could match `available` whatever names
+    /// are bound, as [`Matcher::could_match`] judges a node's.
+    fn could_match_parts(&self, list: &List<'p>, available: &[Part<'t>]) -> bool {
         list.wanted.len() == available.len()
             && list
                 .wanted
@@ -4343,18 +4420,32 @@ mod trees {
         assert_eq!(slow.len(), 1);
     }
 
-    /// The first item of equal key not already found is the one a found item meets: a key the
-    /// code repeats is met in order, never two found items to one.
+    /// Where the code repeats a key, a found item may meet any of its items, and the rest is
+    /// what the others leave.
     #[test]
-    fn a_repeated_key_is_met_in_order() {
-        let (_, slow) = both("(c (=k a 2))", "(c (=k a 1) ; (=k a 2))");
+    fn a_repeated_key_is_met_wherever_it_lets_the_rest_match() {
+        let found = |pattern: &str, target: &str| {
+            let (fast, slow) = both(pattern, target);
+            assert_eq!(fast, slow, "{pattern} over {target}");
+            slow.len()
+        };
+        assert_eq!(found("(c (=k a 2) ; $x)", "(c (=k a 1) ; (=k a 2))"), 1);
         assert_eq!(
-            slow,
-            Vec::<String>::new(),
-            "the first a is the one met, and it holds 1"
+            found("(c (=k a 2) ; (=k a 1))", "(c (=k a 1) ; (=k a 2))"),
+            1
         );
-        let (_, slow) = both("(c (=k a $v) ; (=k a 2))", "(c (=k a 1) ; (=k a 2))");
-        assert_eq!(slow.len(), 1);
+        assert_eq!(
+            found("(c (=k a 2))", "(c (=k a 1) ; (=k a 2))"),
+            0,
+            "the other item is still to be matched"
+        );
+        assert_eq!(
+            found(
+                "(c (=k a $v) ; (=k a 1) ; $v)",
+                "(c (=k a 1) ; (=k a 2) ; 2)"
+            ),
+            1
+        );
     }
 
     /// A sequence that took the items on both sides of a found one captures from its first item
@@ -4670,16 +4761,32 @@ mod trees {
             // key meets the code's item of that key, wherever it stands, by the view the matcher
             // uses, which the tests of `view` hold to the rule.
             let wanted_parts = wanted_parts(self.pattern, wanted);
-            let Some(node_parts) = view(self.pattern, self.target, wanted, node) else {
-                return false;
-            };
+            views(self.pattern, self.target, wanted, node)
+                .into_iter()
+                .any(|node_parts| {
+                    self.node_parts(wanted, node, &wanted_parts, &node_parts, held, then)
+                })
+        }
+
+        /// Calls `then` with each way `wanted_parts`, `wanted`'s, match `node_parts`, a way of
+        /// seeing `node`'s, until it says to stop.
+        fn node_parts(
+            &self,
+            wanted: NodeId,
+            node: NodeId,
+            wanted_parts: &[Part<'_>],
+            node_parts: &[Part<'t>],
+            held: &Held<'a>,
+            then: &mut dyn FnMut(&Held<'a>) -> bool,
+        ) -> bool {
+            let shape = self.pattern.arena();
             if wanted_parts.is_empty() && node_parts.is_empty() {
                 return shape.source(wanted) == self.target.source(node) && then(held);
             }
-            let ends = list_ends(self.target, &node_parts);
+            let ends = list_ends(self.target, node_parts);
             self.list(
-                &wanted_parts,
-                &node_parts,
+                wanted_parts,
+                node_parts,
                 &ends,
                 0,
                 node_parts.len(),
