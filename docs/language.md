@@ -1601,9 +1601,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
 - **A file with structural support that quaff cannot parse stops a structural search** (exit 9),
   including one its language refuses to read, and a Python file in an encoding Python reads and
   quaff does not, such as GBK.
-  A textual query alone still searches a file quaff cannot parse, but not one its language
-  refuses to read, which no search reads, with a note; a textual query in the same run as a
-  structural pattern is stopped with it.
+  A textual query alone still searches a file quaff cannot parse.  No search reads a file its
+  language refuses to read: a note names it.  A textual query in the same run as a structural
+  pattern is stopped with the structural search.
 - **A Python file with no coding line is UTF-8 to a structural search, whatever `.editorconfig`
   or git attributes say**, since that is how Python reads it.  A textual search follows those
   declarations, as listed under [Encodings](#encodings), so with `charset = latin1` for `*.py`,
