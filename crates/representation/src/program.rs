@@ -18,7 +18,7 @@ use crate::span::{Source, Spanned};
 /// narrowed it to.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Program {
-    /// Every source, in command-line order; a [`Span`]'s `source` indexes this.
+    /// Every source, in command-line order; a [`Span`](crate::span::Span)'s `source` indexes this.
     pub sources: Vec<Source>,
     /// The statements, in source order.  Private, so that every statement goes through
     /// [`Program::push`] and the grouping of assertion blocks always holds.

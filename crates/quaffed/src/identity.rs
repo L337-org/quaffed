@@ -52,7 +52,7 @@ impl Identity {
 /// **A timestamp is only as fine as the clock that set it**: Linux stamps files from a clock that
 /// ticks every few milliseconds, and FAT keeps two seconds.  Two writes in one tick leave the
 /// same times, so a file changed in the tick quaff read it in could change again unseen.  As git
-/// does for its "racily clean" files, a file whose newest timestamp is within [`RACY`] of the
+/// does for its "racily clean" files, a file whose newest timestamp is within `RACY` of the
 /// read is not vouched for at all, and has its bytes compared before it is written.
 #[cfg(unix)]
 mod platform {

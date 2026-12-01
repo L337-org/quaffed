@@ -855,8 +855,8 @@ impl Pattern {
     /// it is matched in, and why.
     ///
     /// The matcher remembers each state of a list's search - a part of the pattern, a place in
-    /// the code, and what the names the rest reads hold - and works each out once ([`List`]), so
-    /// its work is the number of states it makes.  This counts them as it makes them ([`Cost`]).
+    /// the code, and what the names the rest reads hold - and works each out once (`List`), so
+    /// its work is the number of states it makes.  This counts them as it makes them (`Cost`).
     /// Each state depends on some of the places where a search can go more than one way: a
     /// sequence's stop, and where a run of statements starts.  It takes as many forms as the
     /// code's length to the power of how many, and a pattern is costly where some state
