@@ -1170,12 +1170,12 @@ layout stands instead.
   the match's own block is indented, or failing one the block it stands in, or failing both the
   file's first indented block.  So a block indented by three spaces, or by spaces in a file whose
   first block uses tabs, keeps its indentation, and a block the rewrite adds round a match
-  follows the block around it.  Captured statements moved to another
-  depth are shifted with them, except the lines of a multi-line string, which are part of its
-  value.  A captured value that continues a line, inside a bracket or after a backslash, keeps
-  its lines as written, since their indentation says nothing of depth: a call's arguments one to
-  a line keep theirs when the call is rewritten round them.  So unwrapping a block is a replace,
-  here over `src/store.py` above:
+  follows the block around it.  Captured statements moved to another depth are shifted with
+  them, except the lines of a multi-line string, which are part of its value.  A captured value
+  that continues a line, inside a bracket or after a backslash, keeps its lines as written,
+  since their indentation says nothing of depth: a call's arguments one to a line keep theirs
+  when the call is rewritten round them.  So unwrapping a block is a replace, here over
+  `src/store.py` above:
 
   <!-- check: with src/store.py; then src/store.py -->
   ```
