@@ -254,8 +254,9 @@ fn io_error(path: &Path, cause: io::Error, cwd: &Path) -> Error {
 ///
 /// Parsed as `GitignoreBuilder::add` parses a file it opens itself, which a test holds it to:
 /// by line, a line's CR and LF dropped, a UTF-8 byte-order mark dropped from the first line, and
-/// a line that is not UTF-8 ending the file, as it ends `add`'s reading.  quaff parses the bytes
-/// rather than letting `add` open the file, so that a file also searched is read once.
+/// a line that is not UTF-8 reported and passed over, the lines after it still read, as `add`
+/// passes over one.  quaff parses the bytes rather than letting `add` open the file, so that a
+/// file also searched is read once.
 fn parse_ignore_file(dir: &Path, file: &Path, bytes: &[u8]) -> (Gitignore, Vec<ignore::Error>) {
     let mut builder = GitignoreBuilder::new(dir);
     let mut errors = Vec::new();
@@ -277,7 +278,7 @@ fn parse_ignore_file(dir: &Path, file: &Path, bytes: &[u8]) -> (Gitignore, Vec<i
                 io::ErrorKind::InvalidData,
                 "stream did not contain valid UTF-8",
             ))));
-            break;
+            continue;
         };
         let line = if index == 0 {
             line.trim_start_matches('\u{feff}')
@@ -900,8 +901,8 @@ mod tests {
 
     #[test]
     fn an_ignore_file_that_is_not_utf8_stops_discovery_naming_its_line() {
-        // As the ignore crate reads one: the lines before the bad one apply, and the run stops
-        // rather than guess what the rest of the file says.
+        // The ignore crate passes over the bad line and reads the rest, but a rule quaff cannot
+        // read could ignore any file, so the run stops rather than search without it.
         let tree = Tree::new("not-utf8", &[(".git/HEAD", ""), ("a.py", "")]);
         fs::write(tree.0.join(".ignore"), b"*.log\nbad\xff\n").unwrap();
         let message = files_in(&tree.0, &tree.0)
