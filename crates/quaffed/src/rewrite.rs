@@ -382,7 +382,7 @@ fn whole_brackets(
 /// comments on lines of their own before it, within its match: such a comment is the block's, as
 /// a reader of the pattern would point at it with the statements, so a hole for them takes it
 /// and writes it back.  A comment on the header's own line is the header's, and is carried to
-/// the line the rewrite writes before the block instead ([`carry_header_comments`]).
+/// the line the rewrite writes before the block instead ([`Header::carry`]).
 fn leading_comments(
     text: &str,
     arena: &Arena<'_>,
@@ -2207,9 +2207,10 @@ impl Header<'_> {
     }
 }
 
-/// For each of `rewrite`'s sites, whether the file wrote the brackets round it ([`Site::around`])
-/// empty, comments aside, where `found` captured nothing, as `class C():` has them: such brackets
-/// stay where every site in them writes nothing, and go where the file wrote none.
+/// For each of `rewrite`'s sites, whether the file wrote the brackets round it
+/// ([`Site::around`](quaffed_syntax::Site::around)) empty, comments aside, where `found` captured
+/// nothing, as `class C():` has them: such brackets stay where every site in them writes nothing,
+/// and go where the file wrote none.
 fn brackets_written_empty(
     text: &str,
     lexed: &Lexed,

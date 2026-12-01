@@ -48,7 +48,7 @@ node_kinds! {
 pub(crate) const DICT_ITEM: Kind = Kind::new("DictItem");
 
 /// Every kind of node in Python's grammar, as the pinned Ruff knows it, each once, and quaff's
-/// own [`DICT_ITEM`].
+/// own `DICT_ITEM`.
 #[must_use]
 pub fn all_kinds() -> &'static [Kind] {
     ALL
