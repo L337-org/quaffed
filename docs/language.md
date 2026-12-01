@@ -715,11 +715,12 @@ play/more.py:9:5-9:10: done()
 ```
 
 - **Where it matches nothing, the separator beside it goes too**: `f(1, $~a...)` matches `f(1)`
-  as well as `f(1, 2)`.  Only where what stands on either side of it is alike, so that leaving
-  it out with either leaves the same code: `a < $~b < c` matches `a < c`, but `a < $~b == c` is
+  as well as `f(1, 2)`.  So does what the language leaves out when it holds nothing: in Python,
+  `class $c($~bases...): $...` matches `class C:`, which Python reads as `class C():`.  A
+  separator goes only where what stands on either side of the hole is alike, so that leaving it
+  out with either leaves the same code: `a < $~b < c` matches `a < c`, but `a < $~b == c` is
   refused, since without `b` one of its operators would join `a` and `c`.  A divider is never a
-  separator, so `def $f(a, /, $~b): $...` matches `def f(a, /)` and not `def f(a)`.  So does what the language leaves out when it holds nothing: in Python,
-  `class $c($~bases...): $...` matches `class C:`, which Python reads as `class C():`.
+  separator, so `def $f(a, /, $~b): $...` matches `def f(a, /)` and not `def f(a)`.
 - **It takes something where it can, left to right, and nothing only where it must.**  It binds
   what the same hole without `~` would wherever that matches, so adding a `~` adds matches and
   never changes what an existing match captures: `f($~x, $~y)` over `f(1)` binds `$x` to `1` and
