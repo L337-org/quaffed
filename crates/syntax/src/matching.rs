@@ -990,13 +990,19 @@ fn skips(pattern: &Pattern, wanted: &[Part<'_>]) -> Vec<Vec<(usize, NodeId)>> {
             continue;
         };
         if pattern.is_item(node) {
-            // What separates two items is tokens alone.  An item found by its key stands first,
-            // apart from the items it was among, so none of what follows it separates them.
+            // What separates two items is tokens alone, between the item beside it, or a divider
+            // beside it, and itself; a divider is no separator, and stays where the item goes.  An
+            // item found by its key stands first, apart from the items it was among, so none of
+            // what follows it separates them.
+            let bounds = |j: usize| match wanted[j] {
+                Part::Child(_) => true,
+                Part::Token(token) => pattern.arena().divides(token),
+            };
             let before = (0..i)
                 .rev()
-                .find(|&j| child(j).is_some())
-                .filter(|&j| child(j).is_some_and(|c| !pattern.found_by_key(c)));
-            let after = (i + 1..len).find(|&j| child(j).is_some());
+                .find(|&j| bounds(j))
+                .filter(|&j| child(j).is_none_or(|c| !pattern.found_by_key(c)));
+            let after = (i + 1..len).find(|&j| bounds(j));
             if let Some(before) = before.filter(|&before| before + 1 < i) {
                 out[before + 1].push((i + 1, node));
             }
@@ -1944,24 +1950,32 @@ impl<'p, 't> Matcher<'p, 't> {
         }
     }
 
-    /// Whether a sequence may take `available[from..end]`: at least one item, ending where
-    /// [`Matcher::can_stop`] allows.
-    fn may_end(&self, available: &[Part<'_>], from: usize, end: usize) -> bool {
+    /// Whether the sequence `hole` may take `available[from..end]`: at least one item, ending
+    /// where [`Matcher::can_stop`] allows.  One that may be empty may take a divider alone, since
+    /// it may take no item: `def $f($~p..., a)` matches `def f(*, a)`.
+    fn may_end(&self, hole: &Hole, available: &[Part<'_>], from: usize, end: usize) -> bool {
         self.can_stop(available[end - 1])
-            && available[from..end]
-                .iter()
-                .any(|part| matches!(part, Part::Child(_)))
+            && (hole.may_be_empty
+                || available[from..end]
+                    .iter()
+                    .any(|part| matches!(part, Part::Child(_))))
     }
 
-    /// Where a sequence starting at `from` may stop, before `end`, nearest first: at each place
-    /// [`Matcher::can_stop`] allows from its first item on, so that it takes at least one item.
+    /// Where the sequence `hole` starting at `from` may stop, before `end`, nearest first: at
+    /// each place [`Matcher::can_stop`] allows from its first item on, so that it takes at least
+    /// one item, or from `from` where it may be empty, as [`Matcher::may_end`] allows.
     fn stops<'a>(
         &'a self,
+        hole: &Hole,
         available: &'a [Part<'t>],
         from: usize,
         end: usize,
     ) -> impl Iterator<Item = usize> + Clone + 'a {
-        let first = (from..end).find(|&k| matches!(available[k], Part::Child(_)));
+        let first = if hole.may_be_empty {
+            Some(from)
+        } else {
+            (from..end).find(|&k| matches!(available[k], Part::Child(_)))
+        };
         first
             .into_iter()
             .flat_map(move |first| first..end)
@@ -2565,13 +2579,13 @@ impl<'p, 't> Matcher<'p, 't> {
     ) -> Vec<Way> {
         let next = |from: usize| Place { from, ..place };
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops: Vec<usize> = self.stops(available, place.from, block_end).collect();
+        let stops: Vec<usize> = self.stops(hole, available, place.from, block_end).collect();
         let slot = self.compared_slot(hole);
         if let Some(slot) = slot
             && let Some(earlier) = bindings[slot].clone()
         {
             let end = if self.remember.get() {
-                self.equal_run(&earlier, place, available, block_end)
+                self.equal_run(hole, &earlier, place, available, block_end)
             } else {
                 stops
                     .iter()
@@ -2820,7 +2834,7 @@ impl<'p, 't> Matcher<'p, 't> {
         let hole = self.pattern.hole(child).expect("a sequence hole is a hole");
         // A run stays in one list, so `$body...` never takes in a clause or a header.
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops = self.stops(available, place.from, block_end);
+        let stops = self.stops(hole, available, place.from, block_end);
         let after = |stop: usize| Place {
             from: stop + 1,
             ..place
@@ -2847,7 +2861,7 @@ impl<'p, 't> Matcher<'p, 't> {
         {
             // A name already bound takes equal code again, which leaves it one end.
             let end = if self.remember.get() {
-                self.equal_run(&earlier, place, available, block_end)?
+                self.equal_run(hole, &earlier, place, available, block_end)?
             } else {
                 stops
                     .map(|stop| stop + 1)
@@ -2891,7 +2905,7 @@ impl<'p, 't> Matcher<'p, 't> {
             if start > block_end {
                 break;
             }
-            if !self.may_end(available, place.from, start) {
+            if !self.may_end(hole, available, place.from, start) {
                 continue;
             }
             // The code may stand here by itself and not with what the names hold so far, which a
@@ -3078,6 +3092,7 @@ impl<'p, 't> Matcher<'p, 't> {
     /// none, or it does not end at a child.
     fn equal_run(
         &self,
+        hole: &Hole,
         earlier: &Bound,
         place: Place,
         available: &[Part<'t>],
@@ -3093,7 +3108,7 @@ impl<'p, 't> Matcher<'p, 't> {
             .lengths
             .binary_search(&(ours.lengths[place.from] + length))
             .ok()?;
-        if end <= place.from || end > block_end || !self.may_end(available, place.from, end) {
+        if end <= place.from || end > block_end || !self.may_end(hole, available, place.from, end) {
             return None;
         }
         // Within one node's parts, equal code is a common prefix of the two places' code at
@@ -6043,8 +6058,6 @@ mod trees {
             .collect()
     }
 
-    /// The matcher's work searching each of `built` for `compiled`, testing `tested`, with every
-    /// way of binding them rejected so that all of them are tried.
     /// A name used again where it may be empty is compared with nothing in constant time, not
     /// by reading what it held: otherwise every stop of a sequence beside it would read that,
     /// and the search would grow with the cube of the code.
@@ -6057,6 +6070,8 @@ mod trees {
         assert!(!steep(&work[..2]), "{work:?}");
     }
 
+    /// The matcher's work searching each of `built` for `compiled`, testing `tested`, with every
+    /// way of binding them rejected so that all of them are tried.
     fn work_over(compiled: &Pattern, built: &[Arena<'static>], tested: &[&str]) -> Vec<usize> {
         built
             .iter()

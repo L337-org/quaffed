@@ -619,7 +619,9 @@ list's items into runs without that being an item, as Python's `/` and bare `*` 
 definition's parameters.  It takes such a divider between the items it takes, as it takes the
 operators there, and at either edge too, so a pattern need not spell it: `def $f($p...): $...`
 matches `def f(a, /)` and `def f(*, b)`, with the divider in what `$p...` captures, so writing it
-back keeps it.  A sequence still takes at least one item, and a hole for one node takes none.
+back keeps it.  A sequence still takes at least one item, and a hole for one node takes none,
+but one that may be empty may take a divider alone: `def $f($~p..., a): $...` matches
+`def f(*, a)`.
 
 **Two sequence holes may not stand together in one list**, since nothing says how many items
 each takes: `f($a..., $b...)` is refused, exit 3, as two sequences together are in a run of
@@ -713,7 +715,10 @@ play/more.py:9:5-9:10: done()
 ```
 
 - **Where it matches nothing, the separator beside it goes too**: `f(1, $~a...)` matches `f(1)`
-  as well as `f(1, 2)`.  So does what the language leaves out when it holds nothing: in Python,
+  as well as `f(1, 2)`.  Only where what stands on either side of it is alike, so that leaving
+  it out with either leaves the same code: `a < $~b < c` matches `a < c`, but `a < $~b == c` is
+  refused, since without `b` one of its operators would join `a` and `c`.  A divider is never a
+  separator, so `def $f(a, /, $~b): $...` matches `def f(a, /)` and not `def f(a)`.  So does what the language leaves out when it holds nothing: in Python,
   `class $c($~bases...): $...` matches `class C:`, which Python reads as `class C():`.
 - **It takes something where it can, left to right, and nothing only where it must.**  It binds
   what the same hole without `~` would wherever that matches, so adding a `~` adds matches and
@@ -1070,7 +1075,9 @@ layout stands instead.
 
 - **A name the pattern does not bind is an error**, exit 3, before any file is read: `$_`, `$...`,
   a typo, or a name the pattern spells as a sequence written as one node, or the other way round.
-  A name the pattern binds with `~` is written without it, `$name`; `$~name` is an error.
+  A name the pattern binds with `~` is written without it, `$name`; `$~name` is an error.  Such a
+  name may write nothing, so it is an error too where the code cannot do without it, as in
+  `x = $name`, before any file is read.
 - **A name that matched nothing writes nothing**, and in code takes with it the separator beside
   it, items side by side going together: ``replace `f($~a...)` with `g(0, $a...)` expect 1``
   writes `g(0)` over `f()`.  Where that leaves something the language writes no differently

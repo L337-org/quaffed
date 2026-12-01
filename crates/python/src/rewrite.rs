@@ -23,8 +23,8 @@ use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::Ranged;
 
 use crate::pattern::{
-    Claim, DECORATED, Substituted, node_spanning, non_ascii_name, not_ascii, parse_as,
-    parse_either, placeholder_stem, starred_where_refused,
+    Claim, DECORATED, Substituted, alike_separators, node_spanning, non_ascii_name, not_ascii,
+    parse_as, parse_either, placeholder_stem, starred_where_refused,
 };
 
 /// Why a rewrite template could not be compiled.  Each that has a place carries it as a byte
@@ -99,6 +99,14 @@ pub enum RewriteError {
         /// Where.
         offset: usize,
     },
+    /// A name the pattern binds only with `~`, which may capture nothing, written where the code
+    /// cannot do without it, such as `x = $v` or `h(k=$v)`.
+    CannotBeLeftOut {
+        /// What was written.
+        spelled: String,
+        /// Where.
+        offset: usize,
+    },
     /// The template is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -115,7 +123,8 @@ impl RewriteError {
             | RewriteError::MixedHole { offset, .. }
             | RewriteError::InsideAName { offset, .. }
             | RewriteError::NonAsciiName { offset, .. }
-            | RewriteError::MayBeEmpty { offset, .. } => Some(*offset),
+            | RewriteError::MayBeEmpty { offset, .. }
+            | RewriteError::CannotBeLeftOut { offset, .. } => Some(*offset),
             RewriteError::TooLong(_) => None,
         }
     }
@@ -167,6 +176,13 @@ impl fmt::Display for RewriteError {
                 "\"{spelled}\" is written \"{plain}\" in a rewrite: the \"~\" says where the \
                  pattern binds a name that it may be empty, and the rewrite writes nothing for a \
                  name that captured nothing"
+            ),
+            RewriteError::CannotBeLeftOut { spelled, .. } => write!(
+                f,
+                "\"{spelled}\" may write nothing, since the pattern binds it with \"~\", but the code \
+                 cannot leave out what stands here without changing what is around it: write it \
+                 where the code can do without it, such as among a call's arguments, or bind it \
+                 without \"~\""
             ),
             RewriteError::TooLong(err) => err.fmt(f),
         }
@@ -245,13 +261,7 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     let has_code = arena.children(arena.root()).next().is_some();
     let parsed = ruff_python_parser::parse(parsed_text, ParseOptions::from(mode))
         .expect("text the arena was built from parses again");
-    let lists = crate::lists::lists(parsed_text, mode).map_err(|err| match err {
-        ParseError::Invalid { message, offset } => RewriteError::Invalid {
-            message,
-            offset: substituted.written_offset(offset),
-        },
-        ParseError::TooLong(err) => RewriteError::TooLong(err),
-    })?;
+    let lists = crate::lists::lists(parsed_text, mode).map_err(|err| invalid(err, &substituted))?;
     let mut sites = Vec::new();
     for (i, ((claim, spelling), placed)) in claims
         .iter()
@@ -286,16 +296,22 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
                     && usize::from(range.end()) == name.end
                     && node_spanning(&arena, placed).is_some() =>
             {
-                let mut site = code_site(text, claim, *spelling, &bound)?;
-                if let Some(node) = node_spanning(&arena, placed) {
-                    (site.when_empty, site.before, site.after) = taken_when_empty(
-                        &lists,
-                        (&arena, node, parsed_text, mode),
-                        claim,
-                        &substituted,
-                    );
-                }
-                Some(site)
+                let site = code_site(text, claim, *spelling, &bound)?;
+                let cutting = Cutting {
+                    lists: &lists,
+                    arena: &arena,
+                    parsed: parsed_text,
+                    mode,
+                    substituted: &substituted,
+                };
+                let node = node_spanning(&arena, placed).expect("checked above");
+                cutting.cut(
+                    site,
+                    node,
+                    claim,
+                    text,
+                    may_be_empty(pattern, name_of(claim)),
+                )?
             }
             _ => {
                 return Err(RewriteError::InsideAName {
@@ -309,52 +325,169 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     Ok(Rewrite::new(text.to_owned(), sites, has_code))
 }
 
-/// What a code site written at `claim` takes with it where its name captured nothing, in the
-/// template as written, as [`Site::when_empty`], [`Site::before`] and [`Site::after`] give it:
-/// itself, and where its node, in `arena` parsed from `parsed` in `mode`, is an item of one of
-/// `lists`, where the separators beside it start and end.  Where it is the only item of a node
-/// that Python leaves out when empty, such as a class's brackets, `class C():` being
-/// `class C:`, it takes that node, so that the rewrite writes no brackets the code means
-/// nothing by.
-fn taken_when_empty(
-    lists: &[Vec<std::ops::Range<usize>>],
-    (arena, node, parsed, mode): (&Arena<'_>, NodeId, &str, Mode),
-    claim: &Claim,
-    substituted: &Substituted,
-) -> (std::ops::Range<usize>, Option<usize>, Option<usize>) {
-    let range = arena.range(node);
-    let shape = |cut: &std::ops::Range<usize>| -> Option<Vec<&'static str>> {
-        let text = format!("{}{}", &parsed[..cut.start], &parsed[cut.end..]);
-        let arena = parse_as(&text, mode).ok()?;
-        Some(arena.nodes().map(|n| arena.kind(n).name()).collect())
-    };
-    if let Some(parent) = arena
-        .nodes()
-        .find(|&n| arena.children(n).eq(std::iter::once(node)))
-    {
-        let around = arena.range(parent);
-        if around != range && shape(&around).is_some() && shape(&around) == shape(&range) {
-            return (
-                substituted.written_offset(around.start)..substituted.written_offset(around.end),
-                None,
-                None,
-            );
-        }
+/// Whether `name` may capture nothing: every hole of `pattern` that binds it may be empty.
+fn may_be_empty(pattern: &Pattern, name: &str) -> bool {
+    let mut holes = pattern
+        .holes()
+        .filter(|(_, hole)| hole.name.as_deref() == Some(name))
+        .peekable();
+    holes.peek().is_some() && holes.all(|(_, hole)| hole.may_be_empty)
+}
+
+/// A parse error in `substituted`, the template with placeholders, as the template's own.
+fn invalid(err: ParseError, substituted: &Substituted) -> RewriteError {
+    match err {
+        ParseError::Invalid { message, offset } => RewriteError::Invalid {
+            message,
+            offset: substituted.written_offset(offset),
+        },
+        ParseError::TooLong(err) => RewriteError::TooLong(err),
     }
-    let place = lists.iter().find_map(|list| {
-        list.iter()
-            .position(|item| *item == range)
-            .map(|at| (list, at))
-    });
-    let (before, after) = place.map_or((None, None), |(list, at)| {
-        (
-            at.checked_sub(1)
-                .map(|before| substituted.written_offset(list[before].end)),
-            list.get(at + 1)
-                .map(|after| substituted.written_offset(after.start)),
-        )
-    });
-    (claim.written.clone(), before, after)
+}
+
+/// The name a claim spells, or nothing for one that binds none.
+fn name_of(claim: &Claim) -> &str {
+    claim.hole.name.as_deref().unwrap_or("")
+}
+
+/// What [`Cutting::site`] gives: [`Site::when_empty`], [`Site::before`], [`Site::after`] and
+/// [`Site::around`].
+type Cut = (
+    std::ops::Range<usize>,
+    Option<usize>,
+    Option<usize>,
+    Option<std::ops::Range<usize>>,
+);
+
+/// A template's text as parsed, with what deciding what a code site takes with it reads.
+struct Cutting<'a> {
+    lists: &'a [Vec<std::ops::Range<usize>>],
+    arena: &'a Arena<'a>,
+    parsed: &'a str,
+    mode: Mode,
+    substituted: &'a Substituted,
+}
+
+impl Cutting<'_> {
+    /// `site`, the code site `node` written at `claim` in `text`, with what it takes with it
+    /// where its name captured nothing ([`Cutting::site`]); or, where the code cannot do without
+    /// it and its name `may_be_empty`, why it is refused.
+    fn cut(
+        &self,
+        mut site: Site,
+        node: NodeId,
+        claim: &Claim,
+        text: &str,
+        may_be_empty: bool,
+    ) -> Result<Option<Site>, RewriteError> {
+        match self.site(node, claim) {
+            Some(cut) => (site.when_empty, site.before, site.after, site.around) = cut,
+            None if may_be_empty => {
+                return Err(RewriteError::CannotBeLeftOut {
+                    spelled: text[claim.written.clone()].to_owned(),
+                    offset: claim.written.start,
+                });
+            }
+            None => {}
+        }
+        Ok(Some(site))
+    }
+
+    /// The tree of the template with `cut` taken out, as its kinds in pre-order, if it parses.
+    fn shape(&self, cut: &std::ops::Range<usize>) -> Option<Vec<&'static str>> {
+        let text = format!("{}{}", &self.parsed[..cut.start], &self.parsed[cut.end..]);
+        let arena = parse_as(&text, self.mode).ok()?;
+        Some(arena.nodes().map(|n| arena.kind(n).name()).collect())
+    }
+
+    /// The template's tree less `gone` and what it holds, as its kinds in pre-order.
+    fn without(&self, gone: NodeId) -> Vec<&'static str> {
+        let outer = self.arena.range(gone);
+        self.arena
+            .nodes()
+            .filter(|&node| {
+                let range = self.arena.range(node);
+                !(node >= gone && outer.start <= range.start && range.end <= outer.end)
+            })
+            .map(|node| self.arena.kind(node).name())
+            .collect()
+    }
+
+    fn written(&self, range: &std::ops::Range<usize>) -> std::ops::Range<usize> {
+        self.substituted.written_offset(range.start)..self.substituted.written_offset(range.end)
+    }
+
+    /// What the code site `node`, written at `claim`, takes with it where its name captured
+    /// nothing, in the template as written, asking Python's parser: the template less what it
+    /// takes must be its tree less the site, or less the node around it that held only it, which
+    /// the code then leaves out, as Python does a class's empty brackets.  Where the site is an
+    /// item of a list whose separators on either side are alike, where those separators start and
+    /// end, so that items side by side go together; elsewhere, the site with the layout before
+    /// it, and a comma before that where the code is the same without it, as after a `/`.  Where
+    /// every item of a node is such a site and the node goes when they all do, that node.  `None`
+    /// where the code cannot do without it.
+    fn site(&self, node: NodeId, claim: &Claim) -> Option<Cut> {
+        let range = self.arena.range(node);
+        let parent = self
+            .arena
+            .nodes()
+            .find(|&n| self.arena.children(n).any(|c| c == node));
+        let fits = |cut: &std::ops::Range<usize>| {
+            self.shape(cut).is_some_and(|shape| {
+                shape == self.without(node) || parent.is_some_and(|up| shape == self.without(up))
+            })
+        };
+        // A node that holds only sites and goes when they all do.
+        let around = parent.and_then(|up| {
+            let children: Vec<NodeId> = self.arena.children(up).collect();
+            let whole = self.arena.range(up);
+            let span = self.arena.range(children[0]).start
+                ..self.arena.range(children[children.len() - 1]).end;
+            (whole != span
+                && self.shape(&whole).is_some()
+                && self.shape(&whole) == self.shape(&span))
+            .then(|| self.written(&whole))
+        });
+        let place = self.lists.iter().find_map(|list| {
+            list.iter()
+                .position(|item| *item == range)
+                .map(|at| (list, at))
+        });
+        if let Some((list, at)) =
+            place.filter(|&(list, at)| list.len() > 1 && alike_separators(self.parsed, list, at))
+        {
+            let before = at.checked_sub(1).map(|before| list[before].end);
+            let after = list.get(at + 1).map(|after| after.start);
+            let cut =
+                before.map_or_else(|| range.start..after.unwrap_or(range.end), |b| b..range.end);
+            return fits(&cut).then(|| {
+                (
+                    claim.written.clone(),
+                    before.map(|b| self.substituted.written_offset(b)),
+                    after.map(|a| self.substituted.written_offset(a)),
+                    around,
+                )
+            });
+        }
+        // Alone: with the layout before it, and a comma before that, where the code allows.
+        let text = self.parsed;
+        let spaced = text[..range.start].trim_end_matches([' ', '\t']).len();
+        let comma = text[..spaced]
+            .strip_suffix(',')
+            .map(|before| before.trim_end_matches([' ', '\t']).len());
+        let alone = [comma, Some(spaced), Some(range.start)]
+            .into_iter()
+            .flatten()
+            .map(|start| start..range.end)
+            .find(|cut| fits(cut))?;
+        let when_empty = match parent {
+            Some(up) if self.shape(&alone) == Some(self.without(up)) && around.is_some() => {
+                around.clone().expect("checked")
+            }
+            _ => self.written(&alone),
+        };
+        Some((when_empty, None, None, around))
+    }
 }
 
 /// The site a claim inside a string, an f-string's or t-string's literal part, or a comment
@@ -388,6 +521,7 @@ fn literal_site(
         when_empty: written.clone(),
         before: None,
         after: None,
+        around: None,
         written,
         name: name.to_owned(),
         in_literal: true,
@@ -430,6 +564,7 @@ fn code_site(
             when_empty: claim.written.clone(),
             before: None,
             after: None,
+            around: None,
         }),
     }
 }
@@ -798,6 +933,32 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_name_that_may_capture_nothing_is_refused_where_the_code_cannot_do_without_it() {
+        let pattern = compile_pattern("f($~a)").expect("compiles");
+        for (template, offset) in [("x = $a", 4), ("h(k=$a)", 4), ("1 < $a == 2", 4)] {
+            let err = compile_rewrite(template, &pattern).expect_err(template);
+            assert_eq!(
+                err,
+                RewriteError::CannotBeLeftOut {
+                    spelled: "$a".into(),
+                    offset
+                },
+                "{template:?}"
+            );
+        }
+        for template in ["g($a)", "g(1, $a)", "return $a", "1 < $a < 2"] {
+            assert!(compile_rewrite(template, &pattern).is_ok(), "{template:?}");
+        }
+        // A name bound without `~` as well always captures something.
+        let both = compile_pattern("f($~a) + g($a)").expect("compiles");
+        assert!(compile_rewrite("x = $a", &both).is_ok());
+        assert!(matches!(
+            refused("g($~aé)"),
+            RewriteError::NonAsciiName { spelled, .. } if spelled == "$~aé"
+        ));
     }
 
     #[test]

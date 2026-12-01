@@ -3126,6 +3126,39 @@ mod tests {
     }
 
     #[test]
+    fn a_name_that_captured_nothing_leaves_what_stays_as_the_code_has_it() {
+        // Every base gone, the brackets go too.
+        assert_eq!(
+            replaced(
+                "class $c($~a, $~b): $body...",
+                "class $c($a, $b): $body...",
+                "class C: pass\n"
+            )
+            .unwrap()
+            .as_deref(),
+            Some("class C: pass\n")
+        );
+        // No space is left where a name stood alone.
+        assert_eq!(
+            replaced("return $~v", "return $v", "def f():\n    return\n")
+                .unwrap()
+                .as_deref(),
+            Some("def f():\n    return\n")
+        );
+        // Nor a comma after a divider, which stays.
+        assert_eq!(
+            replaced(
+                "def $f(a, /, $~b): $body...",
+                "def $f(a, /, $b): $body...",
+                "def h(a, /): pass\n"
+            )
+            .unwrap()
+            .as_deref(),
+            Some("def h(a, /): pass\n")
+        );
+    }
+
+    #[test]
     fn a_sequence_writes_back_the_divider_it_took() {
         let text = "def h(*, a): pass\ndef k(a, /): pass\ndef m(): pass\n";
         assert_eq!(

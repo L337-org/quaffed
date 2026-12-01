@@ -1362,3 +1362,29 @@ fn a_hole_that_may_be_empty_is_refused_where_the_code_cannot_do_without_it() {
         })
     ));
 }
+
+#[test]
+fn a_hole_that_may_be_empty_leaves_what_divides_or_joins_its_neighbours_in_place() {
+    // A comparison's operators join its operands, and leaving one out with either operator
+    // beside it would change which joins what is left, so it may be left out only between two
+    // alike.
+    assert!(matches!(
+        compile_pattern("a < $~b == c"),
+        Err(PatternError::CannotBeLeftOut { offset: 4, .. })
+    ));
+    assert_eq!(
+        matches("a < $~b < c", "a < c\na == c\na < b < c\n"),
+        ["a < c", "a < b < c"]
+    );
+    // A divider is no separator: it stays where the item goes, and a sequence that may be empty
+    // takes one alone.
+    let source = "def g(a, /, b): pass\ndef h(a, /): pass\ndef i(a): pass\ndef j(*, a): pass\n";
+    assert_eq!(
+        matches("def $f(a, /, $~b): $...", source),
+        ["def g(a, /, b): pass", "def h(a, /): pass"]
+    );
+    assert_eq!(
+        matches("def $f($~p..., a): $...", source),
+        ["def i(a): pass", "def j(*, a): pass"]
+    );
+}

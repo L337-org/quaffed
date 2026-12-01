@@ -299,12 +299,16 @@ pub(crate) fn not_ascii(f: &mut fmt::Formatter<'_>, spelled: &str) -> fmt::Resul
 }
 
 /// The length of what `text`, starting at a `$`, spells as a hole whose name has a letter outside
-/// ASCII in it, as Python would read the identifier after the `$`: `$é`, `$aé`, `${é}`.  Zero if
-/// it spells no such thing.
+/// ASCII in it, as Python would read the identifier after the `$` and any `~`: `$é`, `$aé`,
+/// `${é}`, `$~é`.  Zero if it spells no such thing.
 pub(crate) fn non_ascii_name(text: &str) -> usize {
     let Some(rest) = text.strip_prefix('$') else {
         return 0;
     };
+    if let Some(after) = rest.strip_prefix('~') {
+        let length = non_ascii_name(&format!("${after}"));
+        return if length > 0 { length + 1 } else { 0 };
+    }
     let braced = rest.starts_with('{');
     let rest = if braced { &rest[1..] } else { rest };
     let ascii = hole_name_len(rest);
@@ -855,6 +859,9 @@ fn leaving_out(
                 .position(|item| *item == range)
                 .map(|at| (list, at))
         });
+        // An item whose separators differ, as a comparison's operators may, is no item: leaving
+        // it out with either would change the operator that joins what is left.
+        let place = place.filter(|&(list, at)| alike_separators(&parsed.text, list, at));
         out.items.push(claim.hole.may_be_empty && place.is_some());
         if !claim.hole.may_be_empty || out.refused.is_some() {
             continue;
@@ -894,6 +901,25 @@ fn leaving_out(
         }
     }
     Ok(out)
+}
+
+/// Whether the separators on either side of `list`'s item at `at`, in `text`, are the same, so
+/// that leaving the item out with either leaves the same code: always, where it has a neighbour
+/// on one side only.  Compared without layout or comments.
+pub(crate) fn alike_separators(text: &str, list: &[Range<usize>], at: usize) -> bool {
+    let bare = |range: Range<usize>| -> String {
+        text[range]
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .flat_map(str::split_whitespace)
+            .collect()
+    };
+    match (at.checked_sub(1), list.get(at + 1)) {
+        (Some(before), Some(after)) => {
+            bare(list[before].end..list[at].start) == bare(list[at].end..after.start)
+        }
+        _ => true,
+    }
 }
 
 /// The decorator of `arena`, a pattern of one decorator parsed with a definition after it to
@@ -1309,6 +1335,8 @@ mod tests {
             ("f($é)", "$é", 2),
             ("f(x, $aé)", "$aé", 5),
             ("f($e\u{301})", "$e\u{301}", 2),
+            ("f($~é)", "$~é", 2),
+            ("f($~aé)", "$~aé", 2),
         ] {
             let err = compile_pattern(text).unwrap_err();
             assert_eq!(

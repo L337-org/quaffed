@@ -1591,7 +1591,7 @@ mod tests {
             ("fnd \"x\"", "unknown statement: `fnd`"),
             ("expect none `import pdb`", "standalone `expect`"),
             ("find \"a\" $x \"b\"", "textual capture"),
-            // A hole that may be empty is textual capture too, which is designed but not built.
+            // A hole that may be empty between quoted pieces is textual capture too.
             ("find \"a\" $~x \"b\"", "textual capture"),
             ("find \"a\" $~... \"b\"", "textual capture"),
             ("replace `x` with `${x|content}` expect 1", "`${x|content}`"),

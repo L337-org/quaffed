@@ -2194,8 +2194,7 @@ fn a_pattern_that_cannot_be_compiled_exits_3_saying_where() {
 #[test]
 fn a_hole_that_may_be_empty_matches_none_or_some_and_is_refused_where_it_cannot_be() {
     let project = Project::new(STRUCTURAL);
-    // With `~`, a sequence takes none as well: `handle_request()` is not in the file, so this
-    // finds what `$args...` does, and a call with none would be found too.
+    // With `~`, a sequence takes none as well as some.
     assert_quaff_snapshot!(project.quaff(&["-p", "handle_request($~args...)"]));
     // Where the code cannot do without it, it would never match nothing.
     assert_quaff_snapshot!(project.quaff(&["-p", "$t = $~v"]));

@@ -90,7 +90,9 @@ details; its module comment is the place to start, then `List`, `Matcher`, `Code
   or where it is an item of a list (`Pattern::is_item`) with the separator before or after it,
   and a node that vanishes where every hole in it is empty (`Pattern::vanishes`).  Which holes
   are items and which nodes vanish is the language's, so its compiler marks them; the engine
-  only reads the tokens between items as the separator.  `Matcher::step` and
+  reads as the separator only the tokens between the item and its neighbour, or a divider
+  beside it, and a divider is never part of one.  A sequence that may be empty may take a
+  divider alone (`Matcher::may_end`).  `Matcher::step` and
   `Matcher::ways_step` try what is there first and leave a node out only after, so a `~` hole
   takes something where it can.  What may be left out is no fixed code: a run of fixed code
   ends before it, and a sequence before it is never settled by the code after it, in `List` and

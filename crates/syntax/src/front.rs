@@ -423,7 +423,11 @@ impl Rewrite {
             cuts.push(match (first.before, last.after) {
                 (Some(before), _) => before..last.when_empty.end,
                 (None, Some(after)) => first.when_empty.start..after,
-                (None, None) => first.when_empty.start..last.when_empty.end,
+                // Every item gone: the node around them too, where it goes when empty.
+                (None, None) => match (&first.around, &last.around) {
+                    (Some(around), Some(same)) if around == same => around.clone(),
+                    _ => first.when_empty.start..last.when_empty.end,
+                },
             });
             at += 1;
         }
@@ -498,6 +502,10 @@ pub struct Site {
     /// In code where it is an item of a list, where the separator after it ends, the start of
     /// the item after it, if there is one.
     pub after: Option<usize>,
+    /// The node around it that the language leaves out where every site in it writes nothing,
+    /// such as a class's brackets in Python, if there is one: taken instead where every item in
+    /// it is left out.
+    pub around: Option<Range<usize>>,
 }
 
 #[cfg(test)]
@@ -517,6 +525,7 @@ mod tests {
             when_empty: at,
             before,
             after,
+            around: None,
         };
         let rewrite = Rewrite::new(
             "g($a, $b, \"$c\")".to_owned(),
