@@ -1166,7 +1166,11 @@ layout stands instead.
   A comment in what the sequence left out is in no capture, and refuses the edit as any such
   comment does.
 - **Indentation is derived, never written.**  A template's later lines take the indentation of the
-  block the match is in, in the file's own indent unit; captured statements moved to another
+  block the match is in, each level of the template's own a level as the file indents there: as
+  the match's own block is indented, or failing one the block it stands in, or failing both the
+  file's first indented block.  So a block indented by three spaces, or by spaces in a file whose
+  first block uses tabs, keeps its indentation, and a block the rewrite adds follows the block
+  around it.  Captured statements moved to another
   depth are shifted with them, except the lines of a multi-line string, which are part of its
   value.  A captured value that continues a line, inside a bracket or after a backslash, keeps
   its lines as written, since their indentation says nothing of depth: a call's arguments one to
