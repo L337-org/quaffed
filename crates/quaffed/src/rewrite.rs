@@ -1979,7 +1979,10 @@ fn render(
             !site.in_literal && found.captures[index].is_empty()
         })
         .collect();
-    let without = empty.contains(&true).then(|| rewrite.without(&empty));
+    let written_empty = brackets_written_empty(text, found, names, rewrite);
+    let without = empty
+        .contains(&true)
+        .then(|| rewrite.without(&empty, &written_empty));
     let (rewrite, kept) = match &without {
         Some((reduced, kept)) => (reduced, Some(kept)),
         None => (rewrite, None),
@@ -2136,8 +2139,103 @@ impl Header<'_> {
             }
             carried.push(comment.clone());
         }
+        let written = self.carry_blank_lines(written, &mut code, &firsts);
         (written, code, carried)
     }
+
+    /// `written` with the blank lines the file has between a block's header and its first
+    /// statement, or the comments that open it, kept before the capture that holds them, where
+    /// the rewrite writes it at the start of a line and writes no blank line there itself: a
+    /// blank line no capture holds is layout, and between a header and its block the file's
+    /// stands, as it does between two statement holes.  `code` is moved to match.
+    fn carry_blank_lines(
+        &self,
+        mut written: String,
+        code: &mut [CodeSite],
+        firsts: &HashSet<usize>,
+    ) -> String {
+        let Header {
+            text,
+            lexed,
+            found,
+            names,
+            ..
+        } = *self;
+        let line_start =
+            |text: &str, at: usize| text[..at].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+        let ending = line_ending(text, found.range.start);
+        for (index, capture) in found.captures.iter().enumerate() {
+            if capture.is_empty() || !firsts.contains(&past_comments(text, lexed, capture).start) {
+                continue;
+            }
+            // The blank lines just above the capture's first line, inside the match.
+            let mut blank = 0;
+            let mut at = line_start(text, capture.start);
+            while at > found.range.start {
+                let above = line_start(text, at - 1);
+                if above < found.range.start || !text[above..at].trim().is_empty() {
+                    break;
+                }
+                blank += 1;
+                at = above;
+            }
+            if blank == 0 {
+                continue;
+            }
+            let Some(site) = code.iter().position(|(_, _, name, _)| name == names[index]) else {
+                continue;
+            };
+            let place = code[site].0.start;
+            let line = line_start(&written, place);
+            let written_blank = line > 0 && {
+                let above = line_start(&written, line - 1);
+                written[above..line].trim().is_empty()
+            };
+            if line == 0 || !written[line..place].trim().is_empty() || written_blank {
+                continue;
+            }
+            let insert = ending.repeat(blank);
+            written.insert_str(line, &insert);
+            for (range, _, _, _) in code.iter_mut() {
+                if range.start >= line {
+                    *range = range.start + insert.len()..range.end + insert.len();
+                }
+            }
+        }
+        written
+    }
+}
+
+/// For each of `rewrite`'s sites, whether the file wrote the brackets round it ([`Site::around`])
+/// empty where `found` captured nothing, as `class C():` has them: such brackets stay where every
+/// site in them writes nothing, and go where the file wrote none.
+fn brackets_written_empty(
+    text: &str,
+    found: &Captured,
+    names: &[&str],
+    rewrite: &Rewrite,
+) -> Vec<bool> {
+    rewrite
+        .sites()
+        .iter()
+        .map(|site| {
+            let Some(around) = &site.around else {
+                return false;
+            };
+            let index = names
+                .iter()
+                .position(|name| *name == site.name)
+                .expect("every site's name was asked for");
+            let spelled = &rewrite.text()[around.clone()];
+            let (Some(open), Some(close)) = (spelled.chars().next(), spelled.chars().last()) else {
+                return false;
+            };
+            text[found.captures[index].start..]
+                .trim_start()
+                .strip_prefix(open)
+                .is_some_and(|rest| rest.trim_start().starts_with(close))
+        })
+        .collect()
 }
 
 /// One match to render, with what rendering it reads.
@@ -3128,11 +3226,14 @@ fn in_unit(leading: &str, from: Option<&str>, to: Option<&str>) -> String {
 fn moved(text: &str, range: &Range<usize>, base: &str, lexed: &Lexed) -> String {
     let value = &text[range.clone()];
     // Only code that starts a logical line has a depth to move to: a value continued from the
-    // line before, inside a bracket or after a backslash, keeps its lines as written.
-    if !value.contains(['\n', '\r']) || lexed.logical_starts.binary_search(&range.start).is_err() {
+    // line before, inside a bracket or after a backslash, keeps its lines as written.  Comments a
+    // block's statements took with them ([`leading_comments`]) come before that line, at its
+    // depth.
+    let code = past_comments(text, lexed, range).start;
+    if !value.contains(['\n', '\r']) || lexed.logical_starts.binary_search(&code).is_err() {
         return value.to_owned();
     }
-    let old = line_indent(text, range.start);
+    let old = line_indent(text, code);
     let mut out = String::with_capacity(value.len());
     for (i, (start, line)) in lines_with_starts(value).into_iter().enumerate() {
         let at = range.start + start;
@@ -3391,6 +3492,24 @@ mod tests {
                 "def legacy():  # noqa: C901\n    return 1\n"
             ),
             "def legacy():  # noqa: C901\n    return 1\n"
+        );
+        // Brackets the file wrote empty stay; blank lines opening the block stay.
+        assert_eq!(
+            ok(
+                with,
+                "class $c($b...):\n    $body...",
+                "class A():\n\n    x = 1\n"
+            ),
+            "class A():\n\n    x = 1\n"
+        );
+        // Moved to another depth, comments and all.
+        assert_eq!(
+            ok(
+                "if __name__ == \"__main__\":\n    $body...",
+                "$body...",
+                "x = 1\nif __name__ == \"__main__\":\n    # go\n    if x:\n        main()\n"
+            ),
+            "x = 1\n# go\nif x:\n    main()\n"
         );
         // Written on the header's line, the block leaves no line for the header's comment.
         assert!(

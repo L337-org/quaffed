@@ -391,42 +391,54 @@ impl Rewrite {
     /// side go together, with the separator before the first, or where they start the list the
     /// separator after the last, so that `g($a, $b, "c")` writes `g("c")` and `g(1, $a)` writes
     /// `g(1)` ([`Site::before`], [`Site::after`]).  A site in a string or a comment is kept, and
-    /// writes nothing.  Where nothing is left but whitespace, the template has no code.
+    /// writes nothing.  Where nothing is left but whitespace, the template has no code.  Where
+    /// every item of a node that goes when empty ([`Site::around`]) is gone, the node goes too,
+    /// unless `kept` says the file wrote it, empty, there: then only the sites go.
     ///
     /// # Panics
     ///
-    /// If `empty` is not one flag for each site, which is a defect in the caller.
+    /// If `empty` or `kept` is not one flag for each site, which is a defect in the caller.
     #[must_use]
-    pub fn without(&self, empty: &[bool]) -> (Rewrite, Vec<usize>) {
+    pub fn without(&self, empty: &[bool], kept: &[bool]) -> (Rewrite, Vec<usize>) {
         assert_eq!(empty.len(), self.sites.len(), "one flag for each site");
-        let mut gone: Vec<&Site> = self
+        assert_eq!(kept.len(), self.sites.len(), "one flag for each site");
+        let mut gone: Vec<(&Site, bool)> = self
             .sites
             .iter()
             .zip(empty)
-            .filter(|(site, empty)| **empty && !site.in_literal)
-            .map(|(site, _)| site)
+            .zip(kept)
+            .filter(|((site, empty), _)| **empty && !site.in_literal)
+            .map(|((site, _), kept)| (site, *kept))
             .collect();
-        gone.sort_by_key(|site| site.when_empty.start);
+        gone.sort_by_key(|(site, _)| site.when_empty.start);
         // Each run of items side by side, the next starting where the separator after the last
         // ends, goes as one.
         let mut cuts: Vec<Range<usize>> = Vec::new();
         let mut at = 0;
         while at < gone.len() {
-            let first = gone[at];
+            let (first, kept) = gone[at];
             let mut last = first;
-            while let Some(next) = gone.get(at + 1)
+            while let Some((next, _)) = gone.get(at + 1)
                 && last.after == Some(next.when_empty.start)
             {
                 last = next;
                 at += 1;
             }
+            // Where the file wrote the node around them empty, it stays, and only the sites go.
+            let span = |site: &Site| {
+                if kept && site.around.is_some() {
+                    site.written.clone()
+                } else {
+                    site.when_empty.clone()
+                }
+            };
             cuts.push(match (first.before, last.after) {
-                (Some(before), _) => before..last.when_empty.end,
-                (None, Some(after)) => first.when_empty.start..after,
+                (Some(before), _) => before..span(last).end,
+                (None, Some(after)) => span(first).start..after,
                 // Every item gone: the node around them too, where it goes when empty.
                 (None, None) => match (&first.around, &last.around) {
-                    (Some(around), Some(same)) if around == same => around.clone(),
-                    _ => first.when_empty.start..last.when_empty.end,
+                    (Some(around), Some(same)) if around == same && !kept => around.clone(),
+                    _ => span(first).start..span(last).end,
                 },
             });
             at += 1;
@@ -537,22 +549,22 @@ mod tests {
             true,
         );
         // Side by side at the start, they go with the separator after the last.
-        let (both, kept) = rewrite.without(&[true, true, true]);
+        let (both, kept) = rewrite.without(&[true, true, true], &[false; 3]);
         assert_eq!(both.text(), "g(\"$c\")");
         assert_eq!(kept, [2]);
         assert_eq!(&both.text()[both.sites()[0].written.clone()], "$c");
-        let (first, kept) = rewrite.without(&[true, false, false]);
+        let (first, kept) = rewrite.without(&[true, false, false], &[false; 3]);
         assert_eq!(first.text(), "g($b, \"$c\")");
         assert_eq!(kept, [1, 2]);
         assert_eq!(&first.text()[first.sites()[0].written.clone()], "$b");
-        let (second, _) = rewrite.without(&[false, true, false]);
+        let (second, _) = rewrite.without(&[false, true, false], &[false; 3]);
         assert_eq!(second.text(), "g($a, \"$c\")");
         let (none, _) = Rewrite::new(
             "$a".to_owned(),
             vec![site(0..2, (None, None), "a", false)],
             true,
         )
-        .without(&[true]);
+        .without(&[true], &[false]);
         assert!(!none.has_code());
     }
 

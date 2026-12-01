@@ -170,9 +170,19 @@ const CASES: &[Case] = &[
         operation: "replace",
         exercises: "a comment no capture holds",
         find: "find `if __name__ == \"__main__\":\n    $body...`",
-        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `$body...`",
+        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `main()`",
         languages: &["Python"],
         outcome: Outcome::Refused("in no capture the rewrite writes back"),
+        parsed_only: true,
+        deletes: false,
+    },
+    Case {
+        operation: "replace",
+        exercises: "a block's opening comments written with its statements, at another depth",
+        find: "find `if __name__ == \"__main__\":\n    $body...`",
+        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `$body...`",
+        languages: &["Python"],
+        outcome: Outcome::Edits,
         parsed_only: true,
         deletes: false,
     },
@@ -398,14 +408,12 @@ const IDENTITIES: &[&str] = &[
     // inside an argument list, beside a comma outside the match.
     "$x[$i]",
     "$a + $b",
-    // Holes that may be empty: none or some, a `/` or a bare `*` at a sequence's edge, and a
-    // class's brackets, left out where they would hold nothing; and a block's opening comments,
-    // with its statements or its header.  Not a `def`: a block template re-indents a body indented
-    // by spaces with tabs where the file's first indented block uses tabs, as the synthetic
-    // corpus's has it, which is no part of these rules.
+    // Holes that may be empty: none or some, and a `/` or a bare `*` at a sequence's edge.  Not a
+    // block template, such as a class with `$~bases...`: one writes a body on lines of its own in
+    // its own indentation, so it is no identity over `class A: ...` or a body indented by three
+    // spaces, or by spaces in a file whose first block is indented by tabs.
     "$f($~args...)",
     "lambda $~params...: $body",
-    "class $c($~bases...):\n    $body...",
 ];
 
 /// Renames there and back: a pattern, the name in it renamed, the new name, and the pattern
