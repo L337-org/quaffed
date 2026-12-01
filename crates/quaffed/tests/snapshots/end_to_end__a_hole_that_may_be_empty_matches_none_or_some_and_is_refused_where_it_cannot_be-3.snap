@@ -1,0 +1,14 @@
+---
+source: crates/quaffed/tests/end_to_end.rs
+info:
+  program: quaff
+  args:
+    - "-p"
+    - "$~x\nhandle_request($a)"
+---
+success: false
+exit_code: 3
+----- stdout -----
+
+----- stderr -----
+quaff: -p, at character 1: "$~x" starts the pattern's statements and may be empty, so every match where it takes a statement would be found again without it, a statement along: write "$x", or leave the hole out

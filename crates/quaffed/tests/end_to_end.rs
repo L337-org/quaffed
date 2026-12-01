@@ -2191,6 +2191,38 @@ fn a_pattern_that_cannot_be_compiled_exits_3_saying_where() {
     project.assert_unchanged();
 }
 
+#[test]
+fn a_hole_that_may_be_empty_matches_none_or_some_and_is_refused_where_it_cannot_be() {
+    let project = Project::new(STRUCTURAL);
+    // With `~`, a sequence takes none as well as some.
+    assert_quaff_snapshot!(project.quaff(&["-p", "handle_request($~args...)"]));
+    // Where the code cannot do without it, it would never match nothing.
+    assert_quaff_snapshot!(project.quaff(&["-p", "$t = $~v"]));
+    // At the edge of a run, every match would be found again without it.
+    assert_quaff_snapshot!(project.quaff(&["-p", "$~x\nhandle_request($a)"]));
+    // What may be empty divides nothing.
+    assert_quaff_snapshot!(project.quaff(&["-p", "f($a..., $~x, $b...)"]));
+    assert_quaff_snapshot!(project.quaff(&["-e", "find `f($~_...)`"]));
+    // A hole's name is ASCII, whatever the language.
+    assert_quaff_snapshot!(project.quaff(&["-p", "f($é)"]));
+    // A rewrite and a where name it without `~`.
+    assert_quaff_snapshot!(project.quaff(&["-e", "replace `f($~a...)` with `g($~a...)` expect 1"]));
+    assert_quaff_snapshot!(project.quaff(&["-e", "replace `f($a)` with `g(\"$é\")` expect 1"]));
+    assert_quaff_snapshot!(project.quaff(&["-e", "find `f($~x)` where $~x matches \"1\""]));
+    // Between quoted pieces it is textual capture, not in this build.
+    assert_quaff_snapshot!(project.quaff(&["-e", "find \"a\" $~x \"b\""]));
+    project.assert_unchanged();
+}
+
+#[test]
+fn a_name_that_captured_nothing_is_written_back_as_nothing() {
+    let project = Project::new(&[(".git/HEAD", ""), ("a.py", "f()\nf(1)\n")]);
+    assert_quaff_snapshot!(
+        project.quaff(&["-e", "replace `f($~a...)` with `g(0, $a...)` expect 2"])
+    );
+    project.assert_changed(&[("a.py", b"g(0)\ng(0, 1)\n")]);
+}
+
 /// A project of plain text files, for replacing.
 const EDITABLE: &[(&str, &str)] = &[
     (".git/HEAD", ""),

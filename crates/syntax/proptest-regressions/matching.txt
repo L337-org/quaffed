@@ -21,3 +21,7 @@ cc 26121f42e1a2f50e706aac000978edc6edb73e44a845fc2a466677165c57c70f # shrinks to
 cc 76180287c63c4d4839826820864b7a77bf91c8e1ee2193ec04de54d53b3b6c6d # shrinks to pattern = ["$...", "(g $... $a)", "$a", "$p..."], target = ["x", "(g x x)", "(g x x)", "x", "x"]
 cc 4a1bf86640fa865caaa08d5e82f781f7c1b80cf2232e5fe26e514b8c21976424 # shrinks to items = ["$q...", "$...", "$q...", "$p...", "$a", "$p..."], run = false
 cc 3c5b4d61bb1fea1065c1ea0fc0e555619ba832afa6da924a177156e7747de7ea # shrinks to pattern = ["(=k y $a)", "$p..."], target = ["x", "(=k y x)", "x"]
+cc f90965d7a79aac036014878b801bff18880fe4cf4f89b4457b49b071879bb022 # shrinks to pattern = ["$~a", "$p..."], target = ["x"], length = 1
+cc b1b343a3309a5e764acdfe287fd38fb6dfc72b4d8c52be9f1d79bd0536c2d184 # shrinks to pattern = ["x", "(=k x (g $~a))", "$~a", "$b"], target = ["(g [x x])"], length = 1
+cc 296cdfc5034530332a35c8f702b33f72eb10aa7d5b0f4533e3cab4442dd045c3 # shrinks to items = ["x", "(=k x $b)", "$~a", "x"], run = true
+cc 582dacff3e67850157382e8e0a7fe641981cdef63502a53a6c6ae5ca35f119c9 # shrinks to pattern = ["y", "$~a", "$~p...", "x"], target = ["y", "x"], length = 1

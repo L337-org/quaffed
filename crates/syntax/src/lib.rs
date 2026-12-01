@@ -22,7 +22,7 @@ pub use front::{
 pub use matching::{
     Captured, Costly, Match, find, find_captured, find_where, find_where_captured, matches_at,
 };
-pub use pattern::{Hole, Pattern};
+pub use pattern::{Hole, Pattern, hole_name_len};
 
 use std::borrow::Cow;
 use std::fmt;
@@ -119,6 +119,8 @@ pub struct Token {
     start: u32,
     end: u32,
     compare: TokenText,
+    /// Whether it divides a list without belonging to any item: see [`Builder::divider`].
+    divides: bool,
 }
 
 /// What a token is compared by.
@@ -351,6 +353,13 @@ impl<'text> Arena<'text> {
     #[must_use]
     pub fn token_range(&self, token: &Token) -> Range<usize> {
         widen(token.start)..widen(token.end)
+    }
+
+    /// Whether `token` divides a list without belonging to any of its items, as the adapter
+    /// marked it ([`Builder::divider`]), so that a sequence hole may take it at its edge.
+    #[must_use]
+    pub fn divides(&self, token: &Token) -> bool {
+        token.divides
     }
 
     /// What `token` is compared by: its source text, or the fixed text the adapter gave it.
@@ -601,7 +610,24 @@ impl<'text> Builder<'text> {
             start: narrow(range.start),
             end: narrow(range.end),
             compare,
+            divides: false,
         });
+    }
+
+    /// Marks the token added last as one that divides a list without belonging to any of its
+    /// items, such as Python's `/` and bare `*` among a definition's parameters.  A sequence
+    /// hole takes such a token where it stands at the sequence's edge, as it takes one between
+    /// the items it takes, so that a pattern need not spell what divides the items to reach
+    /// them: `def $f($p...)` matches `def f(a, /)`.
+    ///
+    /// # Panics
+    ///
+    /// If no token has been added, which is a defect in the adapter.
+    pub fn divider(&mut self) {
+        self.tokens
+            .last_mut()
+            .expect("an adapter marked a divider with no token added")
+            .divides = true;
     }
 }
 

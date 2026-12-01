@@ -7,7 +7,7 @@
 //! that stay in one block.
 
 use quaffed_python::{PatternError, compile_pattern, parse_module};
-use quaffed_syntax::find;
+use quaffed_syntax::{find, find_captured};
 
 /// The text of every match of `pattern` in `source`, parsed as a module.
 fn matches(pattern: &str, source: &str) -> Vec<String> {
@@ -601,6 +601,59 @@ d = x + y + z
 }
 
 #[test]
+fn a_sequence_takes_a_slash_or_a_bare_star_at_its_edge() {
+    let source = "def h1(a, /, b): pass
+def h2(a, /): pass
+def h3(*, b): pass
+def h4(*, b, **kw): pass
+def h5(a, *, b): pass
+";
+    // Between its items a sequence always took them; at its edge it takes them too, so a
+    // pattern need not spell what divides the parameters to reach them.
+    assert_eq!(
+        matches("def $f($p...): $...", source),
+        [
+            "def h1(a, /, b): pass",
+            "def h2(a, /): pass",
+            "def h3(*, b): pass",
+            "def h4(*, b, **kw): pass",
+            "def h5(a, *, b): pass"
+        ]
+    );
+    assert_eq!(
+        matches("def $f($p..., b): $...", source),
+        ["def h1(a, /, b): pass", "def h5(a, *, b): pass"]
+    );
+    assert_eq!(
+        matches(
+            "lambda $p...: $b",
+            "f = lambda a, /: a
+g = lambda *, k: k
+"
+        ),
+        ["lambda a, /: a", "lambda *, k: k"]
+    );
+    // A sequence still takes at least one item, so a divider alone is not enough.
+    assert_eq!(
+        matches("def $f(a, $p...): $...", source),
+        ["def h1(a, /, b): pass", "def h5(a, *, b): pass"]
+    );
+    // A hole for one node is one parameter, and takes no divider.
+    assert_eq!(matches("def $f($p): $...", source), none());
+    // What a sequence takes includes the divider, so writing it back keeps it.
+    let pattern = compile_pattern("def $f($p...): $...").unwrap();
+    let arena = parse_module(source).unwrap();
+    let captured: Vec<&str> = find_captured(&pattern, &arena, &["p"])
+        .into_iter()
+        .map(|m| &source[m.captures[0].clone()])
+        .collect();
+    assert_eq!(
+        captured,
+        ["a, /, b", "a, /", "*, b", "*, b, **kw", "a, *, b"]
+    );
+}
+
+#[test]
 fn a_hole_among_a_lambda_s_parameters_is_one_parameter() {
     let source = "f = lambda q, r=1: q
 g = lambda q: q
@@ -839,7 +892,7 @@ fn hole_spellings_in_a_string_or_comment_are_literal_text_whatever_they_are() {
     assert_eq!(matches("f($x)  # see $x...", source), ["f(y)"]);
     assert!(matches!(
         compile_pattern("f($_...)"),
-        Err(PatternError::UnboundNamedSequence { offset: 2 })
+        Err(PatternError::UnboundNamedSequence { offset: 2, .. })
     ));
     assert!(matches!(
         compile_pattern("f($x, $x...)"),
@@ -1134,5 +1187,204 @@ fn a_repeated_keyword_inside_a_node_is_met_whichever_way_a_later_item_needs() {
     assert_eq!(
         matches("f(k=g(m=$a, $_), h=$a)", "f(h=1, k=g(m=2, m=1))\n"),
         ["f(h=1, k=g(m=2, m=1))"]
+    );
+}
+
+#[test]
+fn a_hole_that_may_be_empty_matches_with_and_without_what_it_stands_for() {
+    let source = "f()
+f(1)
+f(1, 2)
+def d0(): pass
+def d1(a): pass
+def d2(a, /): pass
+def d3(*, b): pass
+class C0: pass
+class C1(): pass
+class C2(B): pass
+@d
+def g0(): pass
+@d()
+def g1(): pass
+@d(1)
+def g2(): pass
+";
+    let calls = |pattern: &str| -> Vec<String> {
+        matches(pattern, source)
+            .into_iter()
+            .filter(|m| m.starts_with('f'))
+            .collect()
+    };
+    assert_eq!(calls("f($~a...)"), ["f()", "f(1)", "f(1, 2)"]);
+    assert_eq!(calls("f($~...)"), ["f()", "f(1)", "f(1, 2)"]);
+    // Without `~` a sequence takes one or more, as it always has.
+    assert_eq!(calls("f($a...)"), ["f(1)", "f(1, 2)"]);
+    // The separator beside it goes with it.
+    assert_eq!(calls("f(1, $~a...)"), ["f(1)", "f(1, 2)"]);
+    assert_eq!(calls("f($~a..., 2)"), ["f(1, 2)"]);
+    // Zero or one node.
+    assert_eq!(calls("f($~x)"), ["f()", "f(1)"]);
+    assert_eq!(calls("f($~_)"), ["f()", "f(1)"]);
+    assert_eq!(calls("f($~x, $~y)"), ["f()", "f(1)", "f(1, 2)"]);
+    // Two side by side, both left out, each with a separator of its own.
+    assert_eq!(
+        matches("g($~a, $~b, \"c\")", "g(\"c\")\ng(1, \"c\")\n"),
+        ["g(\"c\")", "g(1, \"c\")"]
+    );
+    assert_eq!(
+        matches("def $f($~p...): $...", source),
+        [
+            "def d0(): pass",
+            "def d1(a): pass",
+            "def d2(a, /): pass",
+            "def d3(*, b): pass"
+        ]
+    );
+    // Python leaves a class's empty brackets out, so the pattern's go where its holes are empty.
+    assert_eq!(
+        matches("class $c($~b...): $...", source),
+        ["class C0: pass", "class C1(): pass", "class C2(B): pass"]
+    );
+    // A decorator that is a name is no call: `@d($~...)` is the call with or without arguments.
+    let decorators: Vec<String> = matches("@d($~...)", source);
+    assert_eq!(decorators, ["@d()", "@d(1)"]);
+    assert_eq!(matches("@d", source), ["@d"]);
+    assert_eq!(
+        matches("lambda $~p...: $b", "f = lambda: 0\ng = lambda q: q\n"),
+        ["lambda: 0", "lambda q: q"]
+    );
+    assert_eq!(
+        matches("return $~v", "def f():\n    return\n    return 1\n"),
+        ["return", "return 1"]
+    );
+    // Between statements, as anywhere else.  It takes something where it can, as `$mid...`
+    // would: from the first `w()` that is as far as the last `x()`, so it is nothing only where
+    // nothing stands between.
+    assert_eq!(
+        matches("w()\n$~mid...\nx()\n", "w()\nx()\nw()\ny()\nx()\n"),
+        ["w()\nx()\nw()\ny()\nx()", "w()\ny()\nx()"]
+    );
+    assert_eq!(matches("w()\n$~mid...\nx()\n", "w()\nx()\n"), ["w()\nx()"]);
+}
+
+#[test]
+fn a_hole_that_may_be_empty_takes_something_where_it_can() {
+    let captured = |pattern: &str, source: &str, names: &[&str]| -> Vec<Vec<String>> {
+        let pattern = compile_pattern(pattern).unwrap();
+        let arena = parse_module(source).unwrap();
+        find_captured(&pattern, &arena, names)
+            .into_iter()
+            .map(|m| {
+                m.captures
+                    .into_iter()
+                    .map(|range| source[range].to_owned())
+                    .collect()
+            })
+            .collect()
+    };
+    // Left to right, each takes something where the rest still matches, and nothing only where
+    // it must: so `$~x...` binds what `$x...` would, wherever `$x...` matches.
+    assert_eq!(captured("f($~x, $~y)", "f(1)\n", &["x", "y"]), [["1", ""]]);
+    assert_eq!(
+        captured("[$~a..., 1, $~b...]", "[1, 1]\n", &["a", "b"]),
+        [["1", ""]]
+    );
+    assert_eq!(
+        captured("f($~a...)", "f()\nf(1, 2)\n", &["a"]),
+        [[""], ["1, 2"]]
+    );
+    // A name used twice that matched nothing matches nothing again.
+    assert_eq!(
+        matches(
+            "f($~a...) + g($~a...)",
+            "f() + g()\nf() + g(1)\nf(1) + g(1)\n"
+        ),
+        ["f() + g()", "f(1) + g(1)"]
+    );
+}
+
+#[test]
+fn a_hole_that_may_be_empty_is_refused_where_the_code_cannot_do_without_it() {
+    for (pattern, offset) in [
+        ("$t = $~v", 5),
+        ("$a + $~b", 5),
+        ("$x[$~i]", 3),
+        ("raise $e from $~c", 14),
+    ] {
+        match compile_pattern(pattern) {
+            Err(err @ PatternError::CannotBeLeftOut { .. }) => {
+                assert_eq!(err.offset(), Some(offset), "{pattern:?}");
+                assert!(
+                    err.to_string()
+                        .contains("may be empty, but the code cannot leave out"),
+                    "{err}"
+                );
+            }
+            other => panic!("{pattern:?}: {other:?}"),
+        }
+    }
+    // The language decides: a slice's upper bound may be left out, a call's arguments too.
+    for pattern in ["$x[$a:$~b]", "print($~a...)", "return $~v", "yield $~v"] {
+        assert!(compile_pattern(pattern).is_ok(), "{pattern:?}");
+    }
+    // At the edge of a run of statements, every match would be found again without it.
+    for (pattern, offset) in [("$~x\nf()\n", 0), ("f()\n$~x\n", 4)] {
+        assert!(
+            matches!(compile_pattern(pattern), Err(PatternError::EmptyAtEdge { offset: at, .. }) if at == offset),
+            "{pattern:?}"
+        );
+    }
+    assert!(matches!(
+        compile_pattern("f()\n$~x...\n"),
+        Err(PatternError::UnboundedSequence { .. })
+    ));
+    // What may be empty divides nothing, so the sequences on either side stand together.
+    match compile_pattern("f($a..., $~x, $b...)") {
+        Err(
+            err @ PatternError::SequencesTogether {
+                across_empty: true, ..
+            },
+        ) => {
+            assert_eq!(err.offset(), Some(14));
+            assert!(
+                err.to_string()
+                    .starts_with("\"$b...\" stands with another sequence"),
+                "{err}"
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        compile_pattern("f($~_...)"),
+        Err(PatternError::UnboundNamedSequence {
+            may_be_empty: true,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_hole_that_may_be_empty_leaves_what_divides_or_joins_its_neighbours_in_place() {
+    // A comparison's operators join its operands, and leaving one out with either operator
+    // beside it would change which joins what is left, so it may be left out only between two
+    // alike.
+    assert!(matches!(
+        compile_pattern("a < $~b == c"),
+        Err(PatternError::CannotBeLeftOut { offset: 4, .. })
+    ));
+    assert_eq!(
+        matches("a < $~b < c", "a < c\na == c\na < b < c\n"),
+        ["a < c", "a < b < c"]
+    );
+    // A divider is no separator: it stays where the item goes, and a sequence that may be empty
+    // takes one alone.
+    let source = "def g(a, /, b): pass\ndef h(a, /): pass\ndef i(a): pass\ndef j(*, a): pass\n";
+    assert_eq!(
+        matches("def $f(a, /, $~b): $...", source),
+        ["def g(a, /, b): pass", "def h(a, /): pass"]
+    );
+    assert_eq!(
+        matches("def $f($~p..., a): $...", source),
+        ["def i(a): pass", "def j(*, a): pass"]
     );
 }

@@ -60,6 +60,23 @@ Decisions:
   together (`PatternError::SequencesTogether`, `across_key`), and a name shared with a found item
   holding a sequence as `PatternError::SharedWithKey`, as `syntax.md`'s *Adding a language*
   asks.
+- **A `/` or a bare `*` among parameters is a divider** (`dividers` in `src/parse.rs`), which a
+  sequence takes at its edge (`syntax.md`), since Ruff's tree holds the parameters on each side
+  of one as a field of its own and a pattern that does not spell it should still reach them.  A
+  `*` before a name is that parameter's, inside its range.
+- **What a hole that may be empty leaves out is asked of Python's parser** (`leaving_out` in
+  `src/pattern.rs`): the hole is cut from the pattern, with the separator beside it where it is
+  an item of a list whose separators on either side are alike (`alike_separators`), and the
+  rest parsed: a comparison's operators may differ, and leaving one out would change which
+  joins what is left.  The same tree less the hole makes it an item
+  (`Pattern::is_item`) or a plain hole; the same tree less the node around it that held only
+  holes marks that node as vanishing (`Pattern::vanishes`), as a class's brackets do, since
+  `class C():` is `class C:`; anything else refuses it (`PatternError::CannotBeLeftOut`).  No
+  kind is named for it.  A rewrite's code site is judged the same way (`Cutting::site` in
+  `src/rewrite.rs`), so that one whose name captured nothing takes its separator, the layout and
+  a comma before it, or the brackets round it, with it (`Rewrite::without`); one whose name may
+  capture nothing and that the code cannot do without is refused when the rewrite is compiled
+  (`RewriteError::CannotBeLeftOut`).
 - **Which places are lists is Python's** (`lists` in `src/lists.rs` names them).  A list follows
   the tree's shape, which is CPython's: a comparison's operands are a list, a sum's are not.  Not
   flattening a nested chain, because that would change what every pattern over it matches.
@@ -80,7 +97,12 @@ refusals.  A change must keep:
   decide, since comments are not in the arena.
 - **`${name}` is accepted in code** too, though a name there cannot run into text, so that one
   spelling means one thing everywhere.
-- **A name runs to the end of the identifier, whatever is bound.**  Not the longest bound name,
+- **A `$` before a name with a letter outside ASCII is refused** (`non_ascii_name`), in a
+  pattern where Python reads it as code and in a template wherever it stands, rather than left as
+  text Python then refuses at the `$`: a hole's name is ASCII (`script.md`), and Python would
+  read `$aé` as one identifier.
+- **A name runs to the end of its letters, digits and `_`, whatever is bound**, and one that runs
+  on into a letter outside ASCII is refused, as above.  Not the longest bound name,
   because then a typo or a forgotten binding would write something silently.
 - **Anything else after a `$` that is a name or a brace is an error**, never literal text, so that
   a value filter can be added later without changing what any working script means.

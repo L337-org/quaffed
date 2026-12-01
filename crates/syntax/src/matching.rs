@@ -180,7 +180,7 @@ pub fn matches_at(
     target: &Arena<'_>,
     node: NodeId,
     anywhere: bool,
-    bound: &[(&str, NodeId)],
+    bound: &[(&str, Option<NodeId>)],
 ) -> bool {
     assert!(
         pattern.unbounded_sequence().is_none()
@@ -206,8 +206,8 @@ pub fn matches_at(
 }
 
 /// What a `where` over what a match binds asks of each way: given the node bound to each name it
-/// tests, whether the match passes.
-pub type Accept<'a> = dyn FnMut(&[NodeId]) -> bool + 'a;
+/// tests, or `None` where a name that may be empty matched nothing, whether the match passes.
+pub type Accept<'a> = dyn FnMut(&[Option<NodeId>]) -> bool + 'a;
 
 /// [`find`], keeping only the matches that some way of binding the names in `tested` satisfies
 /// `accept`, which is given the node bound to each of them, in that order: a `where` over what
@@ -261,7 +261,7 @@ fn find_in(
     tested: &[&str],
     mut accept: Option<&mut Accept<'_>>,
     within: Option<&Range<usize>>,
-    bound: &[(&str, NodeId)],
+    bound: &[(&str, Option<NodeId>)],
     kept: &[&str],
 ) -> Vec<Captured> {
     let shape = pattern.arena();
@@ -275,7 +275,12 @@ fn find_in(
     let matcher = Matcher::new(pattern, target, remember, &named, kept);
     let mut initial = matcher.unbound();
     for (name, node) in bound {
-        initial[matcher.slots[name]] = Some(Bound::Node(*node));
+        // Nothing, for a name that may be empty that matched nothing: any empty run compares
+        // equal to any other.
+        initial[matcher.slots[name]] = Some(match node {
+            Some(node) => Bound::Node(*node),
+            None => Bound::Run(Owner::plain(target.root()), 0..0),
+        });
     }
     let asked = Asked {
         tested: tested.iter().map(|name| matcher.slots[name]).collect(),
@@ -374,13 +379,13 @@ impl Asked {
     fn again<T>(
         &self,
         matcher: &Matcher<'_, '_>,
-        accepted: &[NodeId],
+        accepted: &[Option<NodeId>],
         make: impl FnOnce(&mut Bindings) -> T,
     ) -> (T, Bindings) {
         let mut again = self.initial.clone();
         let mut pins = vec![None; again.len()];
         for (&slot, &node) in self.tested.iter().zip(accepted) {
-            pins[slot] = Some(node);
+            pins[slot] = Some(node.map_or(Pin::Empty, Pin::Node));
         }
         // Plain backtracking: the shortcuts assume a name takes any code equal to what it holds,
         // so one would give up on a later place where only the pinned node stands.
@@ -410,7 +415,7 @@ fn node_found(
         return Some(matcher.captures(&bindings, &asked.kept));
     };
     let mut accepted = None;
-    let mut recording = |nodes: &[NodeId]| {
+    let mut recording = |nodes: &[Option<NodeId>]| {
         let yes = accept(nodes);
         if yes {
             accepted = Some(nodes.to_vec());
@@ -452,7 +457,7 @@ fn run_found<'t>(
         return Some((end, matcher.captures(&bindings, &asked.kept)));
     }
     let mut accepted = None;
-    let mut recording = |nodes: &[NodeId]| {
+    let mut recording = |nodes: &[Option<NodeId>]| {
         let yes = accept(nodes);
         if yes {
             accepted = Some(nodes.to_vec());
@@ -605,12 +610,13 @@ fn capture_check(
 }
 
 /// The node bound in each of `slots`, in order: each a name a `where` tests, which the pattern
-/// binds to one node, so a match has bound it to one.
-fn bound_nodes(bindings: &Bindings, slots: &[usize]) -> Vec<NodeId> {
+/// binds to one node, so a match has bound it to one, or to nothing where it may be empty.
+fn bound_nodes(bindings: &Bindings, slots: &[usize]) -> Vec<Option<NodeId>> {
     slots
         .iter()
         .map(|&slot| match &bindings[slot] {
-            Some(Bound::Node(node)) => *node,
+            Some(Bound::Node(node)) => Some(*node),
+            Some(Bound::Run(_, parts)) if parts.is_empty() => None,
             other => unreachable!("a tested name is bound to one node by a match, not {other:?}"),
         })
         .collect()
@@ -964,16 +970,86 @@ fn is_sequence(pattern: &Pattern, part: &Part<'_>) -> bool {
     matches!(part, Part::Child(child) if pattern.hole(*child).is_some_and(|hole| hole.sequence))
 }
 
-/// The second of two sequences standing together in a run, if any do.
-fn together(pattern: &Pattern, run: &[Part<'_>]) -> Option<NodeId> {
-    run.windows(2).find_map(|pair| match pair {
-        [first, Part::Child(second)]
-            if is_sequence(pattern, first) && is_sequence(pattern, &pair[1]) =>
-        {
-            Some(*second)
+/// For each of a list's parts, each way a match may leave out from there a node that may be
+/// left out ([`Pattern::may_be_left_out`]): where the list resumes, and the node.  A node is
+/// always left out by itself; one that is an item of a list ([`Pattern::is_item`]) also with
+/// what separates it from the item before it, or from the item after it, so that
+/// `f(1, $~a...)` matches `f(1)` and `f($~a..., 1)` matches `f(1)`.  Either side is kept, and the
+/// node alone, for where a node beside it took a separator with it already: in
+/// `f($~a, $~b, 1)` matching `f(1)`, `$~a` takes the comma after it, and `$~b` the one after it
+/// in turn.
+fn skips(pattern: &Pattern, wanted: &[Part<'_>]) -> Vec<Vec<(usize, NodeId)>> {
+    let len = wanted.len();
+    let mut out = vec![Vec::new(); len];
+    let child = |j: usize| match wanted[j] {
+        Part::Child(child) => Some(child),
+        Part::Token(_) => None,
+    };
+    for i in 0..len {
+        let Some(node) = child(i).filter(|node| pattern.may_be_left_out(*node)) else {
+            continue;
+        };
+        if pattern.is_item(node) {
+            // What separates two items is tokens alone, between the item beside it, or a divider
+            // beside it, and itself; a divider is no separator, and stays where the item goes.  An
+            // item found by its key stands first, apart from the items it was among, so none of
+            // what follows it separates them.
+            let bounds = |j: usize| match wanted[j] {
+                Part::Child(_) => true,
+                Part::Token(token) => pattern.arena().divides(token),
+            };
+            let before = (0..i)
+                .rev()
+                .find(|&j| bounds(j))
+                .filter(|&j| child(j).is_none_or(|c| !pattern.found_by_key(c)));
+            let after = (i + 1..len).find(|&j| bounds(j));
+            if let Some(before) = before.filter(|&before| before + 1 < i) {
+                out[before + 1].push((i + 1, node));
+            }
+            if let Some(after) = after.filter(|&after| after > i + 1) {
+                out[i].push((after, node));
+            }
         }
-        _ => None,
-    })
+        out[i].push((i + 1, node));
+    }
+    out
+}
+
+/// For each of a list's parts, whether a way of leaving out a node ([`skips`]) passes over it,
+/// so that a match may not reach it at all.
+fn optional(skips: &[Vec<(usize, NodeId)>]) -> Vec<bool> {
+    let mut out = vec![false; skips.len()];
+    for (start, ways) in skips.iter().enumerate() {
+        for &(end, _) in ways {
+            for passed in &mut out[start..end] {
+                *passed = true;
+            }
+        }
+    }
+    out
+}
+
+/// The second of two sequences standing together in a run, if any do: with nothing between
+/// them, or only holes for one node that may be empty, which divide nothing where they are.
+fn together(pattern: &Pattern, run: &[Part<'_>]) -> Option<NodeId> {
+    let mut last_sequence = false;
+    for part in run {
+        let Part::Child(child) = part else {
+            last_sequence = false;
+            continue;
+        };
+        match pattern.hole(*child) {
+            Some(hole) if hole.sequence => {
+                if last_sequence {
+                    return Some(*child);
+                }
+                last_sequence = true;
+            }
+            Some(hole) if hole.may_be_empty => {}
+            _ => last_sequence = false,
+        }
+    }
+    None
 }
 
 /// The names a node of a pattern can bind in more than one way and that are used again after
@@ -1137,10 +1213,12 @@ impl<'p> Cost<'p> {
         {
             return false;
         }
+        // As the matcher's [`List`] finds it: the next part that is a sequence or may be left out.
+        let optional = optional(&skips(self.pattern, wanted));
         let end = (i + 1..len)
-            .find(|&j| is_sequence(self.pattern, &wanted[j]))
+            .find(|&j| is_sequence(self.pattern, &wanted[j]) || optional[j])
             .unwrap_or(len);
-        if end == i + 1 || (end == len && whole) {
+        if end == i + 1 || (end == len && whole) || (end < len && optional[end]) {
             return false;
         }
         if let Some(Part::Child(next)) = wanted.get(end)
@@ -1498,6 +1576,15 @@ impl Owner {
     }
 }
 
+/// What a name is pinned to while a match is made again ([`Matcher::pins`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pin {
+    /// One node.
+    Node(NodeId),
+    /// Nothing, for a name that may be empty that the way left out.
+    Empty,
+}
+
 /// Where in the code a list is being matched: among `owner`'s parts, from `from`, up to `limit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Place {
@@ -1542,7 +1629,8 @@ struct List<'p> {
     /// Whether a match must take every part, as in a node's parts, rather than stop where the
     /// pattern does, as a run of statements does.
     whole: bool,
-    /// Whether any part is a sequence hole, without which nothing is worth remembering.
+    /// Whether any part is a sequence hole or may be left out, without which nothing is worth
+    /// remembering and the parts match one for one.
     sequences: bool,
     /// Whether any part is an item found by its key, so that the code's parts are seen as
     /// [`views`] puts them.
@@ -1556,6 +1644,8 @@ struct List<'p> {
     settled: Vec<bool>,
     /// Where each run of fixed code after a sequence starts.
     segments: Vec<usize>,
+    /// For each part, each way a match may leave out a node from there ([`skips`]).
+    skips: Vec<Vec<(usize, NodeId)>>,
     /// For each part, the slots of the names it can bind in more than one way that are used
     /// after it ([`exported`]): empty for most, whose first match is final.
     exports: Vec<Vec<usize>>,
@@ -1581,7 +1671,7 @@ struct Matcher<'p, 't> {
     /// made again as the way a `where` accepted, so that the search reproduces that way rather
     /// than one binding an earlier node with equal code ([`Asked::again`]).  Later uses of the
     /// name compare by code with that node, as ever.
-    pins: RefCell<Vec<Option<NodeId>>>,
+    pins: RefCell<Vec<Option<Pin>>>,
     /// The names a `where` tests, which it reads once a match is complete.
     tested: Vec<&'p str>,
     /// Each list of the pattern's, by node, the run of statements last.
@@ -1765,7 +1855,7 @@ impl<'p, 't> Matcher<'p, 't> {
         at: Place,
         available: &[Part<'t>],
         slots: &[usize],
-        first: &[NodeId],
+        first: &[Option<NodeId>],
         accept: &mut Accept<'_>,
     ) -> Option<usize> {
         let found = self.ways(Within::Run, at, available, 0, self.unbound(), slots);
@@ -1806,10 +1896,13 @@ impl<'p, 't> Matcher<'p, 't> {
             .iter()
             .map(|&slot| match &bindings[slot] {
                 Some(Bound::Node(node)) => (self.target.range(*node), Vec::new()),
+                Some(Bound::Run(owner, parts)) if parts.is_empty() => {
+                    (self.empty_at(*owner, parts.start), Vec::new())
+                }
                 Some(Bound::Run(owner, parts)) => {
                     let parts = &self.parts_of(*owner)[parts.clone()];
                     let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
-                        unreachable!("a sequence binds one node or more")
+                        unreachable!("a run bound to something holds a part")
                     };
                     let range = part_range(first).start..part_range(last).end;
                     // Only a view takes an item out from among the rest.
@@ -1840,6 +1933,70 @@ impl<'p, 't> Matcher<'p, 't> {
                 None => unreachable!("a complete match binds every name its pattern has"),
             })
             .unzip()
+    }
+
+    /// Whether `node` is a sequence hole.
+    fn is_sequence_hole(&self, node: NodeId) -> bool {
+        self.pattern.hole(node).is_some_and(|hole| hole.sequence)
+    }
+
+    /// Whether a sequence may stop at `part`, taking it as its last: an item of its list, or a
+    /// token that divides the list without belonging to an item ([`Arena::divides`]), which a
+    /// sequence takes at its edge as it takes one between its items.
+    fn can_stop(&self, part: Part<'_>) -> bool {
+        match part {
+            Part::Child(_) => true,
+            Part::Token(token) => self.target.divides(token),
+        }
+    }
+
+    /// Whether the sequence `hole` may take `available[from..end]`: at least one item, ending
+    /// where [`Matcher::can_stop`] allows.  One that may be empty may take a divider alone, since
+    /// it may take no item: `def $f($~p..., a)` matches `def f(*, a)`.
+    fn may_end(&self, hole: &Hole, available: &[Part<'_>], from: usize, end: usize) -> bool {
+        self.can_stop(available[end - 1])
+            && (hole.may_be_empty
+                || available[from..end]
+                    .iter()
+                    .any(|part| matches!(part, Part::Child(_))))
+    }
+
+    /// Where the sequence `hole` starting at `from` may stop, before `end`, nearest first: at
+    /// each place [`Matcher::can_stop`] allows from its first item on, so that it takes at least
+    /// one item, or from `from` where it may be empty, as [`Matcher::may_end`] allows.
+    fn stops<'a>(
+        &'a self,
+        hole: &Hole,
+        available: &'a [Part<'t>],
+        from: usize,
+        end: usize,
+    ) -> impl Iterator<Item = usize> + Clone + 'a {
+        let first = if hole.may_be_empty {
+            Some(from)
+        } else {
+            (from..end).find(|&k| matches!(available[k], Part::Child(_)))
+        };
+        first
+            .into_iter()
+            .flat_map(move |first| first..end)
+            .filter(move |&k| self.can_stop(available[k]))
+    }
+
+    /// Where a name bound to nothing at `at` among `owner`'s parts stands, as an empty range:
+    /// just after the part before it, or at the start of `owner`'s first part, or of `owner`
+    /// itself where it has none.
+    fn empty_at(&self, owner: Owner, at: usize) -> Range<usize> {
+        let parts = self.parts_of(owner);
+        let offset = match at.checked_sub(1).and_then(|before| parts.get(before)) {
+            Some(Part::Child(child)) => self.target.range(*child).end,
+            Some(Part::Token(token)) => self.target.token_range(token).end,
+            None => match parts.first() {
+                Some(Part::Child(child)) => self.target.range(*child).start,
+                Some(Part::Token(token)) => self.target.token_range(token).start,
+                None => self.target.range(owner.node).start,
+            },
+        };
+        offset..offset
     }
 
     fn slot(&self, hole: &Hole) -> Option<usize> {
@@ -1888,7 +2045,7 @@ impl<'p, 't> Matcher<'p, 't> {
             pins.resize(again.len(), None);
             for &(slot, bound) in &firsts {
                 again[slot] = None;
-                pins[slot] = Some(bound);
+                pins[slot] = Some(Pin::Node(bound));
             }
             // As for [`Asked::again`]: plain backtracking neither reads nor records what is
             // remembered, so what the search worked out without these pins is left for it.
@@ -2037,13 +2194,14 @@ impl<'p, 't> Matcher<'p, 't> {
             here.dedup();
             uses[i] = here;
         }
+        let skips = skips(self.pattern, &wanted);
+        let optional = optional(&skips);
+        // What a match may leave out is no fixed code: a sequence's stop is never settled by it,
+        // nor a run of fixed code required to stand where it would be.
+        let flexible = |i: usize| sequence(&wanted[i]) || optional[i];
         let mut segment_end = vec![len; len + 1];
         for i in (0..len).rev() {
-            segment_end[i] = if sequence(&wanted[i]) {
-                i
-            } else {
-                segment_end[i + 1]
-            };
+            segment_end[i] = if flexible(i) { i } else { segment_end[i + 1] };
         }
         let settled = (0..len)
             .map(|i| {
@@ -2058,6 +2216,11 @@ impl<'p, 't> Matcher<'p, 't> {
                 // With no sequence after it, a list that must end where the code does is settled
                 // only by the place that ends it.
                 if end == len && whole {
+                    return false;
+                }
+                // What may be left out after the code takes no more than it is given, so a later
+                // place can give the rest what this one cannot.
+                if end < len && optional[end] {
                     return false;
                 }
                 // A sequence after it named again holds other code from a later place.
@@ -2079,7 +2242,7 @@ impl<'p, 't> Matcher<'p, 't> {
             })
             .collect();
         let segments = (1..len)
-            .filter(|&i| sequence(&wanted[i - 1]) && !sequence(&wanted[i]))
+            .filter(|&i| flexible(i - 1) && !flexible(i))
             .collect();
         let exports = wanted
             .iter()
@@ -2101,7 +2264,8 @@ impl<'p, 't> Matcher<'p, 't> {
             keyed,
             exports,
             segments,
-            sequences: wanted.iter().any(sequence),
+            sequences: wanted.iter().any(sequence) || optional.contains(&true),
+            skips,
             wanted,
             whole,
             uses,
@@ -2264,11 +2428,55 @@ impl<'p, 't> Matcher<'p, 't> {
         }
     }
 
+    /// Every way the list's rest matches from `at`, as [`Matcher::ways_here`] finds them, and
+    /// after them those that leave out a node that may be left out from there ([`skips`]), as
+    /// [`Matcher::step`] prefers them.
     #[expect(
         clippy::too_many_arguments,
         reason = "the state of one step, as `step` has it"
     )]
     fn ways_step(
+        &self,
+        list: &List<'p>,
+        within: Within,
+        place: Place,
+        available: &[Part<'t>],
+        at: usize,
+        bindings: Bindings,
+        exports: &[usize],
+    ) -> Vec<Way> {
+        let skips = list.skips.get(at).map_or(&[][..], Vec::as_slice);
+        if skips.is_empty() {
+            return self.ways_here(list, within, place, available, at, bindings, exports);
+        }
+        let here = self.ways_here(
+            list,
+            within,
+            place,
+            available,
+            at,
+            bindings.clone(),
+            exports,
+        );
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        self.extend(&mut out, &mut seen, (&bindings, &bindings), exports, &here);
+        for &(resume, node) in skips {
+            let mut attempt = bindings.clone();
+            if !self.bind_empty(node, place, &mut attempt) {
+                continue;
+            }
+            let rest = self.ways(within, place, available, resume, attempt.clone(), exports);
+            self.extend(&mut out, &mut seen, (&bindings, &attempt), exports, &rest);
+        }
+        out
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the state of one step, as `step` has it"
+    )]
+    fn ways_here(
         &self,
         list: &List<'p>,
         within: Within,
@@ -2343,6 +2551,12 @@ impl<'p, 't> Matcher<'p, 't> {
                     }
                 }
             },
+            (Part::Child(child), Part::Token(other))
+                if self.target.divides(other) && self.is_sequence_hole(child) =>
+            {
+                let hole = self.pattern.hole(child).expect("a sequence hole is a hole");
+                return self.ways_sequence(within, place, available, at, hole, bindings, exports);
+            }
             _ => {}
         }
         out
@@ -2365,15 +2579,13 @@ impl<'p, 't> Matcher<'p, 't> {
     ) -> Vec<Way> {
         let next = |from: usize| Place { from, ..place };
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops: Vec<usize> = (place.from..block_end)
-            .filter(|&k| matches!(available[k], Part::Child(_)))
-            .collect();
+        let stops: Vec<usize> = self.stops(hole, available, place.from, block_end).collect();
         let slot = self.compared_slot(hole);
         if let Some(slot) = slot
             && let Some(earlier) = bindings[slot].clone()
         {
             let end = if self.remember.get() {
-                self.equal_run(&earlier, place, available, block_end)
+                self.equal_run(hole, &earlier, place, available, block_end)
             } else {
                 stops
                     .iter()
@@ -2508,7 +2720,41 @@ impl<'p, 't> Matcher<'p, 't> {
         end
     }
 
+    /// Matches the list's part at `at` and the rest after it, as [`Matcher::step_here`] does,
+    /// and failing that leaves out a node that may be left out from there ([`skips`]): a node
+    /// takes something where it can, and nothing only where it must.
     fn step(
+        &self,
+        list: &List<'p>,
+        within: Within,
+        place: Place,
+        available: &[Part<'t>],
+        at: usize,
+        bindings: &mut Bindings,
+    ) -> Option<usize> {
+        let skips = list.skips.get(at).map_or(&[][..], Vec::as_slice);
+        if skips.is_empty() {
+            return self.step_here(list, within, place, available, at, bindings);
+        }
+        let mut attempt = bindings.clone();
+        if let Some(end) = self.step_here(list, within, place, available, at, &mut attempt) {
+            *bindings = attempt;
+            return Some(end);
+        }
+        for &(resume, node) in skips {
+            let mut attempt = bindings.clone();
+            if !self.bind_empty(node, place, &mut attempt) {
+                continue;
+            }
+            if let Some(end) = self.list(within, place, available, resume, &mut attempt) {
+                *bindings = attempt;
+                return Some(end);
+            }
+        }
+        None
+    }
+
+    fn step_here(
         &self,
         list: &List<'p>,
         within: Within,
@@ -2562,6 +2808,12 @@ impl<'p, 't> Matcher<'p, 't> {
                     self.list(within, next, available, at + 1, bindings)
                 }
             },
+            // A sequence may start at what divides its list, and take it.
+            (Part::Child(child), Part::Token(other))
+                if self.target.divides(other) && self.is_sequence_hole(child) =>
+            {
+                self.sequence(list, within, place, available, at, bindings)
+            }
             _ => None,
         }
     }
@@ -2582,7 +2834,7 @@ impl<'p, 't> Matcher<'p, 't> {
         let hole = self.pattern.hole(child).expect("a sequence hole is a hole");
         // A run stays in one list, so `$body...` never takes in a clause or a header.
         let block_end = self.ends_of(place.owner)[place.from].min(place.limit);
-        let stops = (place.from..block_end).filter(|&k| matches!(available[k], Part::Child(_)));
+        let stops = self.stops(hole, available, place.from, block_end);
         let after = |stop: usize| Place {
             from: stop + 1,
             ..place
@@ -2609,7 +2861,7 @@ impl<'p, 't> Matcher<'p, 't> {
         {
             // A name already bound takes equal code again, which leaves it one end.
             let end = if self.remember.get() {
-                self.equal_run(&earlier, place, available, block_end)?
+                self.equal_run(hole, &earlier, place, available, block_end)?
             } else {
                 stops
                     .map(|stop| stop + 1)
@@ -2653,7 +2905,7 @@ impl<'p, 't> Matcher<'p, 't> {
             if start > block_end {
                 break;
             }
-            if !matches!(available[start - 1], Part::Child(_)) {
+            if !self.may_end(hole, available, place.from, start) {
                 continue;
             }
             // The code may stand here by itself and not with what the names hold so far, which a
@@ -2840,6 +3092,7 @@ impl<'p, 't> Matcher<'p, 't> {
     /// none, or it does not end at a child.
     fn equal_run(
         &self,
+        hole: &Hole,
         earlier: &Bound,
         place: Place,
         available: &[Part<'t>],
@@ -2855,7 +3108,7 @@ impl<'p, 't> Matcher<'p, 't> {
             .lengths
             .binary_search(&(ours.lengths[place.from] + length))
             .ok()?;
-        if end <= place.from || end > block_end || !matches!(available[end - 1], Part::Child(_)) {
+        if end <= place.from || end > block_end || !self.may_end(hole, available, place.from, end) {
             return None;
         }
         // Within one node's parts, equal code is a common prefix of the two places' code at
@@ -2927,6 +3180,21 @@ impl<'p, 't> Matcher<'p, 't> {
         }
     }
 
+    /// Binds every name within `node`, which a match leaves out at `place`, to nothing there, or
+    /// checks each holds nothing already: false if one holds code.
+    fn bind_empty(&self, node: NodeId, place: Place, bindings: &mut Bindings) -> bool {
+        let empty = Bound::Run(place.owner, place.from..place.from);
+        self.pattern.holes_within(node).all(|(_, hole)| {
+            // A name pinned to a node, as a `where` reproduces a way, holds code.
+            !self.slot(hole).is_some_and(|slot| {
+                matches!(
+                    self.pins.borrow().get(slot).copied().flatten(),
+                    Some(Pin::Node(_))
+                )
+            }) && self.bind(hole, empty.clone(), bindings)
+        })
+    }
+
     /// Binds `bound` to `hole`'s name, or checks it equals what the name already holds.  A hole
     /// whose name is used once binds nothing and matches anything.
     fn bind(&self, hole: &Hole, bound: Bound, bindings: &mut Bindings) -> bool {
@@ -2940,9 +3208,12 @@ impl<'p, 't> Matcher<'p, 't> {
         }
         match &bindings[slot] {
             None => {
-                if let Some(pin) = self.pins.borrow().get(slot).copied().flatten()
-                    && bound.key() != Key::Node(pin)
-                {
+                let pinned = match self.pins.borrow().get(slot).copied().flatten() {
+                    Some(Pin::Node(pin)) => bound.key() == Key::Node(pin),
+                    Some(Pin::Empty) => matches!(&bound, Bound::Run(_, parts) if parts.is_empty()),
+                    None => true,
+                };
+                if !pinned {
                     return false;
                 }
                 bindings[slot] = Some(bound);
@@ -2955,6 +3226,12 @@ impl<'p, 't> Matcher<'p, 't> {
     /// Whether two places in the arena hold equal code: the same tokens, values and texts in the
     /// same order, whatever kinds of node hold them.
     fn equal(&self, a: &Bound, b: &Bound) -> bool {
+        // Nothing equals only nothing, known without reading what the other holds, so that a
+        // name used again where it may be empty costs no comparison as long as its code.
+        let empty = |bound: &Bound| matches!(bound, Bound::Run(_, parts) if parts.is_empty());
+        if empty(a) || empty(b) {
+            return empty(a) && empty(b);
+        }
         let as_parts = |bound: &Bound| -> Vec<Part<'t>> {
             match bound {
                 Bound::Node(node) => vec![Part::Child(*node)],
@@ -3247,12 +3524,23 @@ mod tests {
             builder.enter(Kind::new("Name"), start..start + arg.len());
             builder.leave();
             if let Some(name) = arg.strip_prefix('$') {
+                let (name, may_be_empty) = match name.strip_prefix('~') {
+                    Some(name) => (name, true),
+                    None => (name, false),
+                };
                 let (name, sequence) = match name.strip_suffix("...") {
                     Some(name) => (name, true),
                     None => (name, false),
                 };
                 let name = (!name.is_empty() && name != "_").then(|| name.to_owned());
-                holes.push((NodeId(index), Hole { name, sequence }));
+                holes.push((
+                    NodeId(index),
+                    Hole {
+                        name,
+                        sequence,
+                        may_be_empty,
+                    },
+                ));
             }
             index += 1;
             if end < close {
@@ -3319,7 +3607,10 @@ mod tests {
         let (target, _) = call(target_text);
         let mut offered = Vec::new();
         let kept = find_where(&pattern(pattern_text), &target, tested, &mut |nodes| {
-            let texts: Vec<&str> = nodes.iter().map(|&node| target.source(node)).collect();
+            let texts: Vec<&str> = nodes
+                .iter()
+                .map(|node| target.source(node.expect("a tested name bound to a node")))
+                .collect();
             offered.push(texts.iter().map(|t| (*t).to_owned()).collect());
             accept(&texts)
         });
@@ -3378,7 +3669,7 @@ mod tests {
             &pattern("f($a...,$x,$b...)"),
             &target,
             &["x"],
-            &mut |nodes| target.source(nodes[0]) == "c",
+            &mut |nodes| target.source(nodes[0].expect("a tested name bound to a node")) == "c",
             &["a", "x", "b"],
         );
         let texts: Vec<Vec<&str>> = found
@@ -3403,7 +3694,7 @@ mod tests {
             &pattern("f($a...,$x,$b...)"),
             &target,
             &["x"],
-            &mut |nodes| target.range(nodes[0]) == (8..9),
+            &mut |nodes| target.range(nodes[0].expect("a tested name bound to a node")) == (8..9),
             &["a", "x", "b"],
         );
         let texts: Vec<Vec<&str>> = found
@@ -3459,13 +3750,19 @@ mod tests {
         let (a, b) = (args[0], args[1]);
         let pattern = pattern("f($y,b,$z)");
         // `$y` bound to an `a` must find an `a` there; bound to `b`, it cannot.
-        assert!(matches_at(&pattern, &target, call_node, false, &[("y", a)]));
+        assert!(matches_at(
+            &pattern,
+            &target,
+            call_node,
+            false,
+            &[("y", Some(a))]
+        ));
         assert!(!matches_at(
             &pattern,
             &target,
             call_node,
             false,
-            &[("y", b)]
+            &[("y", Some(b))]
         ));
         // Equal code, not the same node: the last `a` equals the first.
         assert!(matches_at(
@@ -3473,14 +3770,14 @@ mod tests {
             &target,
             call_node,
             false,
-            &[("y", args[2])]
+            &[("y", Some(args[2]))]
         ));
         assert!(matches_at(
             &pattern,
             &target,
             call_node,
             false,
-            &[("z", a), ("y", a)]
+            &[("z", Some(a)), ("y", Some(a))]
         ));
         // `matches` is the node itself; inside an argument there is no call to match.
         assert!(!matches_at(&pattern, &target, a, false, &[]));
@@ -3554,6 +3851,7 @@ mod tests {
             start: 0,
             end: 1,
             compare: TokenText::Fixed("open"),
+            divides: false,
         };
         assert_eq!(arena.token_text(&fixed), "open");
     }
@@ -3685,6 +3983,7 @@ mod remembered_against_backtracking {
                     Hole {
                         name: name.map(|n| format!("n{n}")),
                         sequence,
+                        may_be_empty: false,
                     },
                 ))
             })
@@ -3813,6 +4112,7 @@ mod remembered_against_backtracking {
                 Hole {
                     name: None,
                     sequence: true,
+                    may_be_empty: false,
                 },
             )],
         )
@@ -3953,6 +4253,7 @@ mod remembered_against_backtracking {
                     Hole {
                         name: name.map(|n| format!("n{n}")),
                         sequence,
+                        may_be_empty: false,
                     },
                 ))
             })
@@ -4120,7 +4421,7 @@ mod remembered_against_backtracking {
             prop_assume!(pattern.costly_with(&[name.as_str()]).is_none());
             prop_assume!(pattern.shared_with_key().is_none());
             let target = nested_target(&statements, split.min(statements.len()), separated);
-            let mut passes = |nodes: &[NodeId]| target.source(nodes[0]) == STATEMENTS[wanted];
+            let mut passes = |nodes: &[Option<NodeId>]| target.source(nodes[0].expect("a tested name bound to a node")) == STATEMENTS[wanted];
             let remembered = find_with(&pattern, &target, true, &[&name], Some(&mut passes));
             let backtracked = find_with(&pattern, &target, false, &[&name], Some(&mut passes));
             prop_assert_eq!(&remembered, &backtracked, "{:?} over {:?}", items, statements);
@@ -4141,7 +4442,7 @@ mod remembered_against_backtracking {
             }
             // A `where` may tell apart nodes whose code is equal, by where they are: the
             // captures are still the accepted way's, never one with equal code found earlier.
-            let mut placed = |nodes: &[NodeId]| target.range(nodes[0]).start % 3 == wanted;
+            let mut placed = |nodes: &[Option<NodeId>]| target.range(nodes[0].expect("a tested name bound to a node")).start % 3 == wanted;
             let check = capture_check(&pattern, &target, &[&name], Some(&mut placed));
             check
                 .holds()
@@ -4290,12 +4591,23 @@ mod trees {
                     self.builder.leave();
                     if let Tree::Hole(spelled) = tree {
                         let spelled = &spelled[1..];
+                        let (spelled, may_be_empty) = match spelled.strip_prefix('~') {
+                            Some(spelled) => (spelled, true),
+                            None => (spelled, false),
+                        };
                         let (name, sequence) = match spelled.strip_suffix("...") {
                             Some(name) => (name, true),
                             None => (spelled, false),
                         };
                         let name = (!name.is_empty() && name != "_").then(|| name.to_owned());
-                        self.holes.push((node, Hole { name, sequence }));
+                        self.holes.push((
+                            node,
+                            Hole {
+                                name,
+                                sequence,
+                                may_be_empty,
+                            },
+                        ));
                     }
                     self.at += word.len();
                 }
@@ -4327,9 +4639,16 @@ mod trees {
         (build.builder.finish().into_owned(), holes)
     }
 
+    /// A pattern of `text`, each hole that may be empty an item of its list, so that leaving it
+    /// out takes a separator beside it with it.
     fn pattern(text: &str) -> Pattern {
         let (arena, holes) = build(text);
-        Pattern::new(arena, holes)
+        let items = holes
+            .iter()
+            .filter(|(_, hole)| hole.may_be_empty)
+            .map(|(node, _)| *node)
+            .collect();
+        Pattern::new(arena, holes).with_items(items)
     }
 
     /// What `pattern` matches in `target`, remembering and by plain backtracking.
@@ -4734,15 +5053,17 @@ mod trees {
         ));
     }
 
-    /// A pattern's item, with items found by their keys among them where `keyed`.  The cost
-    /// check's corpus is generated without them, so that its recorded verdicts stand, and the
-    /// properties with them.
+    /// A pattern's item, with items found by their keys, and holes that may be empty, among them
+    /// where `keyed`.  The cost check's corpus is generated without them, so that its recorded
+    /// verdicts stand, and the properties with them.
     fn pattern_item(depth: u32, keyed: bool) -> BoxedStrategy<String> {
         let leaf = prop_oneof![
             4 => prop_oneof![Just("x"), Just("y")].prop_map(str::to_owned),
             1 => prop_oneof![Just("$a"), Just("$b"), Just("$_")].prop_map(str::to_owned),
             2 => prop_oneof![Just("$p..."), Just("$q..."), Just("$...")].prop_map(str::to_owned),
             1 => Just(";".to_owned()),
+            u32::from(keyed) => prop_oneof![Just("$~a"), Just("$~p..."), Just("$~...")]
+                .prop_map(str::to_owned),
         ];
         if depth == 0 {
             return leaf.boxed();
@@ -4779,6 +5100,9 @@ mod trees {
         ]
         .boxed()
     }
+
+    /// A list's parts as [`Oracle::list`] walks them, with [`skips`]' ways of leaving out a node.
+    type Want<'w, 'p> = (&'w [Part<'p>], &'w [Vec<(usize, NodeId)>]);
 
     /// What a name holds in [`Oracle`]: the code it matched.
     type Held<'a> = BTreeMap<String, Vec<Code<'a>>>;
@@ -4859,7 +5183,8 @@ mod trees {
             }
             let ends = list_ends(self.target, node_parts);
             self.list(
-                wanted_parts,
+                (wanted_parts, &skips(self.pattern, wanted_parts)),
+                0,
                 node_parts,
                 &ends,
                 0,
@@ -4869,11 +5194,21 @@ mod trees {
             )
         }
 
-        /// Calls `then` with where each way `wanted` matches `available` from `from` ends.
+        /// `held` with every name within `node`, which a way leaves out, holding nothing.
+        fn empty(&self, node: NodeId, held: &Held<'a>) -> Option<Held<'a>> {
+            self.pattern
+                .holes_within(node)
+                .try_fold(held.clone(), |held, (_, hole)| self.bind(hole, &[], &held))
+        }
+
+        /// Calls `then` with where each way `wanted`'s parts from `at` match `available` from
+        /// `from` ends: each way that takes the part there, and then each that leaves out a node
+        /// that may be left out from there, as `skips`, [`skips`]' ways for `wanted`, say.
         #[expect(clippy::too_many_arguments, reason = "the state of one step")]
         fn list(
             &self,
-            wanted: &[Part<'_>],
+            want: Want<'_, '_>,
+            at: usize,
             available: &[Part<'t>],
             ends: &[usize],
             from: usize,
@@ -4881,16 +5216,40 @@ mod trees {
             held: &Held<'a>,
             then: &mut dyn FnMut(usize, &Held<'a>) -> bool,
         ) -> bool {
-            let Some((first, rest)) = wanted.split_first() else {
+            let (wanted, skips) = want;
+            if at == wanted.len() {
                 return then(from, held);
-            };
+            }
+            self.list_here(want, at, available, ends, from, limit, held, then)
+                || skips[at].iter().any(|&(resume, node)| {
+                    self.empty(node, held).is_some_and(|held| {
+                        self.list(want, resume, available, ends, from, limit, &held, then)
+                    })
+                })
+        }
+
+        /// [`Oracle::list`]'s ways that take the part at `at`.
+        #[expect(clippy::too_many_arguments, reason = "the state of one step")]
+        fn list_here(
+            &self,
+            want: Want<'_, '_>,
+            at: usize,
+            available: &[Part<'t>],
+            ends: &[usize],
+            from: usize,
+            limit: usize,
+            held: &Held<'a>,
+            then: &mut dyn FnMut(usize, &Held<'a>) -> bool,
+        ) -> bool {
+            let first = &want.0[at];
+            let rest = at + 1;
             let Some(here) = available[..limit].get(from) else {
                 return false;
             };
             match (first, here) {
                 (Part::Token(token), Part::Token(other)) => {
                     self.pattern.arena().token_text(token) == self.target.token_text(other)
-                        && self.list(rest, available, ends, from + 1, limit, held, then)
+                        && self.list(want, rest, available, ends, from + 1, limit, held, then)
                 }
                 (Part::Child(child), Part::Child(node)) => match self.pattern.hole(*child) {
                     Some(hole) if hole.sequence => {
@@ -4902,6 +5261,7 @@ mod trees {
                                 self.bind(hole, &available[from..=stop], held)
                                     .is_some_and(|held| {
                                         self.list(
+                                            want,
                                             rest,
                                             available,
                                             ends,
@@ -4914,7 +5274,7 @@ mod trees {
                             })
                     }
                     _ => self.node(*child, *node, held, &mut |held| {
-                        self.list(rest, available, ends, from + 1, limit, held, then)
+                        self.list(want, rest, available, ends, from + 1, limit, held, then)
                     }),
                 },
                 _ => false,
@@ -4951,7 +5311,8 @@ mod trees {
                         }
                         let mut end = None;
                         self.list(
-                            &wanted,
+                            (&wanted, &skips(self.pattern, &wanted)),
+                            0,
                             &available,
                             &ends,
                             start,
@@ -4988,7 +5349,7 @@ mod trees {
         let (built, _) = build("[(f p q r s) (g y)]");
         let kept = |wanted: &str| -> Vec<String> {
             find_where(&compiled, &built, &["x"], &mut |nodes| {
-                built.source(nodes[0]) == wanted
+                built.source(nodes[0].expect("a tested name bound to a node")) == wanted
             })
             .into_iter()
             .map(|m| built.text()[m.range].to_owned())
@@ -5030,7 +5391,13 @@ mod trees {
             let first = built.children(built.root()).next().expect("a call");
             let a = built.children(first).next().expect("its argument");
             crate::EXAMINED.with(|examined| examined.set(0));
-            assert!(matches_at(&compiled, &built, first, false, &[("x", a)]));
+            assert!(matches_at(
+                &compiled,
+                &built,
+                first,
+                false,
+                &[("x", Some(a))]
+            ));
             crate::EXAMINED.with(std::cell::Cell::get)
         };
         let (small, large) = (examined(16), examined(64));
@@ -5262,7 +5629,13 @@ mod trees {
         // would be kept from that other way, overlapping `$a`.
         let compiled = pattern("$b (g $p... $a $q...)");
         let (built, _) = build("[(g x) [x] x [x (g x x) x x (g x x x x x)]]");
-        let mut placed = |nodes: &[NodeId]| built.range(nodes[0]).start % 3 == 1;
+        let mut placed = |nodes: &[Option<NodeId>]| {
+            built
+                .range(nodes[0].expect("a tested name bound to a node"))
+                .start
+                % 3
+                == 1
+        };
         let check = capture_check(&compiled, &built, &["a"], Some(&mut placed));
         assert_eq!(check.holds(), Ok(()));
         let texts: Vec<Vec<std::ops::Range<usize>>> = check
@@ -5306,7 +5679,12 @@ mod trees {
             &compiled,
             &built,
             &["x"],
-            &mut |nodes| built.range(nodes[0]).start == third,
+            &mut |nodes| {
+                built
+                    .range(nodes[0].expect("a tested name bound to a node"))
+                    .start
+                    == third
+            },
             &["x"],
         );
         assert_eq!(found.len(), 1);
@@ -5363,7 +5741,7 @@ mod trees {
         let work = |searched: &Pattern, n: usize| {
             let (built, _) = build(&format!("(D {})", vec!["x"; n].join(" ")));
             WORK.with(|work| work.set(0));
-            let mut reject = |_: &[NodeId]| false;
+            let mut reject = |_: &[Option<NodeId>]| false;
             find_in(
                 searched,
                 &built,
@@ -5477,7 +5855,9 @@ mod trees {
             let same = Same { arena: &built };
             let kept: Vec<String> = find_where(&compiled, &built, &[name], &mut |nodes| {
                 let mut code = Vec::new();
-                same.code(&[Part::Child(nodes[0])], &mut code);
+                // A name that may be empty and matched nothing holds no code.
+                let held: Vec<Part<'_>> = nodes[0].map(Part::Child).into_iter().collect();
+                same.code(&held, &mut code);
                 code.len() == length
             })
             .into_iter()
@@ -5521,7 +5901,9 @@ mod trees {
             let same = Same { arena: &built };
             let kept: Vec<String> = find_where(&compiled, &built, &[name], &mut |nodes| {
                 let mut code = Vec::new();
-                same.code(&[Part::Child(nodes[0])], &mut code);
+                // A name that may be empty and matched nothing holds no code.
+                let held: Vec<Part<'_>> = nodes[0].map(Part::Child).into_iter().collect();
+                same.code(&held, &mut code);
                 code.len() == length
             })
             .into_iter()
@@ -5534,9 +5916,11 @@ mod trees {
                 .collect();
             prop_assert_eq!(kept, oracle, "{} over {} testing ${}", pattern, target, name);
             // The captures are a passing way's, whichever way the search went.
-            let mut passes = |nodes: &[NodeId]| {
+            let mut passes = |nodes: &[Option<NodeId>]| {
                 let mut code = Vec::new();
-                same.code(&[Part::Child(nodes[0])], &mut code);
+                // A name that may be empty and matched nothing holds no code.
+                let held: Vec<Part<'_>> = nodes[0].map(Part::Child).into_iter().collect();
+                same.code(&held, &mut code);
                 code.len() == length
             };
             let check = capture_check(&compiled, &built, &[name], Some(&mut passes));
@@ -5549,13 +5933,19 @@ mod trees {
             names.dedup();
             let at = names.iter().position(|n| *n == name).expect("the tested name is bound");
             for found in &check.fast {
-                let node = built
-                    .nodes_within(found.captures[at].clone())
-                    .find(|&node| built.range(node) == found.captures[at])
-                    .expect("a single hole captures a node");
+                // A single hole captures a node, or nothing where it may be empty.
+                let node = (!found.captures[at].is_empty()).then(|| {
+                    built
+                        .nodes_within(found.captures[at].clone())
+                        .find(|&node| built.range(node) == found.captures[at])
+                        .expect("a single hole captures a node")
+                });
                 prop_assert!(passes(&[node]), "{} over {} testing ${}", pattern, target, name);
             }
-            let mut placed = |nodes: &[NodeId]| built.range(nodes[0]).start % 3 == length % 3;
+            // Nothing stands nowhere, so a name that may be empty passes only where it took a node.
+            let mut placed = |nodes: &[Option<NodeId>]| {
+                nodes[0].is_some_and(|node| built.range(node).start % 3 == length % 3)
+            };
             let check = capture_check(&compiled, &built, &[name], Some(&mut placed));
             check
                 .holds()
@@ -5668,6 +6058,18 @@ mod trees {
             .collect()
     }
 
+    /// A name used again where it may be empty is compared with nothing in constant time, not
+    /// by reading what it held: otherwise every stop of a sequence beside it would read that,
+    /// and the search would grow with the cube of the code.
+    #[test]
+    fn a_name_left_out_again_costs_no_comparison_as_long_as_its_code() {
+        let text = "(D (g $... $~p...) (g (g $q... ; $~p...)))";
+        let compiled = super::trees::pattern(text);
+        assert_eq!(compiled.costly(), None);
+        let work = work_over(&compiled, &growth_targets(text), &[]);
+        assert!(!steep(&work[..2]), "{work:?}");
+    }
+
     /// The matcher's work searching each of `built` for `compiled`, testing `tested`, with every
     /// way of binding them rejected so that all of them are tried.
     fn work_over(compiled: &Pattern, built: &[Arena<'static>], tested: &[&str]) -> Vec<usize> {
@@ -5675,7 +6077,7 @@ mod trees {
             .iter()
             .map(|target| {
                 WORK.with(|work| work.set(0));
-                let mut reject = |_: &[NodeId]| false;
+                let mut reject = |_: &[Option<NodeId>]| false;
                 let accept: Option<&mut Accept<'_>> = (!tested.is_empty()).then_some(&mut reject);
                 let _ = find_in(compiled, target, true, tested, accept, None, &[], &[]);
                 WORK.with(std::cell::Cell::get)

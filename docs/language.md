@@ -582,9 +582,17 @@ statement for each, or the definition they decorate after them.
 | `$_` | any one node, bound to nothing |
 | `$name...` | one or more consecutive items of one list - arguments, elements, parameters, statements - bound to `name` |
 | `$...` | one or more consecutive items of one list, bound to nothing |
+| `$~name...` | zero or more consecutive items of one list, bound to `name` |
+| `$~...` | zero or more consecutive items of one list, bound to nothing |
+| `$~name` | zero or one node, bound to `name` |
+| `$~_` | zero or one node, bound to nothing |
 
-**A hole always matches something, never nothing.**  A hole's name is spelt as the language
-spells an identifier.
+**A hole without `~` always matches something, never nothing**, so a pattern that seems to work
+while capturing nothing cannot hide a mistake.  One that may match nothing says so in its
+spelling: [Holes that may be empty](#holes-that-may-be-empty).  **A hole's name is ASCII
+letters, digits and `_`, not starting with a digit**, whatever language the code is in, as a name
+is everywhere in a script: a hole is quaff's, not the language's.  `$é` is refused, exit 3, where it would be
+code, and is literal text inside a pattern's string or comment, as any `$` there is.
 
 **One hole among a list's items is one item.**  `f($x)` does not match `f(1, 2)`, `def $f($p)`
 does not match a function of two parameters, and `lambda $p: $b` does not match `lambda q, r=1:
@@ -605,6 +613,15 @@ has it**, and a sequence takes the operators between the items it takes.  `x < y
 comparison of three operands, so `$a < $b...` matches it with `$b...` as `y == z`, and matches
 `x < y` too.  `x + y + z` is `(x + y) + z`, two sums of two operands each, so its operands are
 no list and `$a + $b...` is refused.
+
+**A sequence also takes what divides a list at its edge**, where a language's syntax divides one
+list's items into runs without that being an item, as Python's `/` and bare `*` divide a
+definition's parameters.  It takes such a divider between the items it takes, as it takes the
+operators there, and at either edge too, so a pattern need not spell it: `def $f($p...): $...`
+matches `def f(a, /)` and `def f(*, b)`, with the divider in what `$p...` captures, so writing it
+back keeps it.  A sequence still takes at least one item, and a hole for one node takes none,
+but one that may be empty may take a divider alone: `def $f($~p..., a): $...` matches
+`def f(*, a)`.
 
 **Two sequence holes may not stand together in one list**, since nothing says how many items
 each takes: `f($a..., $b...)` is refused, exit 3, as two sequences together are in a run of
@@ -682,6 +699,51 @@ from inside a function keeps its indentation, which Python refuses at the start 
 does quaff:
 `-p '    f($x)'` is refused with `Unexpected indentation`.  Take the indentation off; a pattern
 matches the same code at any depth.
+
+### Holes that may be empty
+
+**A `~` after the `$` makes a hole that may match nothing**, so one pattern answers a question
+whether there are some or none: `$f($~args...)` is every call, with arguments or without, where
+`$f($args...)` misses `done()`.
+
+```
+$ quaff -p '$f($~args...)' play/more.py
+play/more.py:1:1-4:1: call(  # the first argument first, second, )
+play/more.py:5:1-5:14: greet("$name")
+play/more.py:6:10-6:17: range(3)
+play/more.py:9:5-9:10: done()
+```
+
+- **Where it matches nothing, the separator beside it goes too**: `f(1, $~a...)` matches `f(1)`
+  as well as `f(1, 2)`.  So does what the language leaves out when it holds nothing: in Python,
+  `class $c($~bases...): $...` matches `class C:`, which Python reads as `class C():`.  A
+  separator goes only where what stands on either side of the hole is alike, so that leaving it
+  out with either leaves the same code: `a < $~b < c` matches `a < c`, but `a < $~b == c` is
+  refused, since without `b` one of its operators would join `a` and `c`.  A divider is never a
+  separator, so `def $f(a, /, $~b): $...` matches `def f(a, /)` and not `def f(a)`.
+- **It takes something where it can, left to right, and nothing only where it must.**  It binds
+  what the same hole without `~` would wherever that matches, so adding a `~` adds matches and
+  never changes what an existing match captures: `f($~x, $~y)` over `f(1)` binds `$x` to `1` and
+  `$y` to nothing.
+- **A name that matched nothing is written back as nothing**, taking its separator in the
+  rewrite with it ([Replacing code](#replacing-code)).  A rewrite and a `where` write the name
+  `$name`, without `~`: the `~` belongs where the pattern binds it.  To a `where`, a name that
+  matched nothing is empty text, and matches no pattern.
+- **It stands only where the code can do without it**, or it would never match nothing: `$t =
+  $~v` would leave `$t =`, which is not Python, and is refused, exit 3, as is `$a + $~b`, whose
+  rest is no sum.
+
+  ```
+  $ quaff -p '$t = $~v' play
+  quaff: -p, at character 6: "$~v" may be empty, but the code cannot leave out what stands there without changing what is around it, so it would never match nothing: write "$v", which matches something there, or put the hole where the code can do without it, such as among a call's arguments
+  [exit 3]
+  ```
+
+- **A `~` hole at the start or end of a run of statements is refused**, exit 3: every match that
+  took a statement there would be found again from the next statement without it.  **Nor may two
+  sequences have only `~` holes between them**, which divide nothing where they are empty.
+- **In quoted text, `$~name` is textual capture, which is not in this build**, exit 5, as `$name`
+  between quoted pieces is.
 
 ### Items found by their name
 
@@ -898,6 +960,11 @@ and are not found by their keys: finding `"k"` wherever it stands takes four sta
 between, last and alone: `{"k": $v, $...}`, `{$..., "k": $v, $...}`, `{$..., "k": $v}` and
 `{"k": $v}`.  A hole alone in braces, `{$e}`, is a set of one element, as Python reads `{x}`.
 
+**A `/` or a bare `*` among a definition's or a lambda's parameters divides them** without
+being a parameter, so a sequence takes one at its edge ([Holes](#holes)): `def $f($p..., b):
+$...` matches `def f(a, /, b)` and `def f(a, *, b)`, `$p...` taking `a, /` and `a, *`.  A `*`
+before a name, `*args`, is part of that parameter.
+
 **A keyword argument with its name written is found by its name**, wherever it stands among a
 call's arguments ([Items found by their name](#items-found-by-their-name)).  Python refuses a
 positional argument after a keyword argument, but a pattern may put a hole there, since a hole
@@ -1002,18 +1069,28 @@ with `f($a..., 4)` expect 1`` over a call written one argument to a line changes
 argument's line.  A rewrite that reorders holes keeps the layout between the places they fill,
 whichever hole fills each, but not a comment there, which was written about the code beside it:
 such an edit is refused, as any that would drop a comment is.
-Between two statement holes the template writes one after the other, the file's blank lines
-stand, before the template's own indentation: rewriting a class as `$a...` then `$b...` keeps the
+Between two statement holes the template writes one after the other, and between a header and
+the hole that writes its block's first statements, the file's blank lines stand, before the
+template's own indentation: rewriting a class as `$a...` then `$b...` keeps the
 blank line between two methods.  Where the template writes a blank line there itself, its own
 layout stands instead.
 
 - **A name the pattern does not bind is an error**, exit 3, before any file is read: `$_`, `$...`,
   a typo, or a name the pattern spells as a sequence written as one node, or the other way round.
+  A name the pattern binds with `~` is written without it, `$name`; `$~name` is an error.  Such a
+  name may write nothing, so it is an error too where the code cannot do without it, as in
+  `x = $name`, before any file is read.
+- **A name that matched nothing writes nothing**, and in code takes with it the separator beside
+  it, items side by side going together: ``replace `f($~a...)` with `g(0, $a...)` expect 1``
+  writes `g(0)` over `f()`.  Where that leaves something the language writes no differently
+  without, it goes too where the file wrote none: a class's empty brackets in Python go over
+  `class C:` and stay over `class C():`, a comment inside them included.
 - **In a string, an f-string's or t-string's literal part, or a comment**, `$name` and `${name}`
   write the captured source text, quotes and all, as text: in a string, whatever it would
   otherwise read as its end or as code - a quote, a backslash, a line break in a one-line string,
-  a brace in an f-string - is escaped, and a note says so.  A name runs to the end of the
-  identifier, so `"$name_id"` is the name `name_id`; `"${name}_id"` separates them.  A `$`
+  a brace in an f-string - is escaped, and a note says so.  A name runs to the end of its
+  letters, digits and `_`, so `"$name_id"` is the name `name_id`; `"${name}_id"` separates them.
+  A name that runs on into a letter outside ASCII, `"$nameé"`, is refused, as `$é` is.  A `$`
   before anything but a name or a brace is text, as in `"costs $5"`, and a literal `$` before a
   name is written as Python writes it, `"\x24HOME"` or `'$' 'HOME'`.  With this file:
 
@@ -1231,9 +1308,14 @@ written.  A replace whose count does not hold says so first, exit 2, as any edit
   [exit 9]
   ```
 
-  A comment on a compound statement's header, before the first statement of its body, or before
-  an `elif`, `else` or `except` is in no hole's reach, so an edit that spells such a header is
-  refused wherever one has such a comment.
+  A comment on lines of its own before the first statement of a block goes with the hole that
+  takes that statement, and one after a compound statement's header, on the header's line, is
+  carried to the end of the line the rewrite writes before the block: so `class $c($b...):` then
+  `$body...` rewrites a class whatever comments open its body.  Comments that go with the
+  statements go to their depth too, wherever the rewrite writes them.  Where the rewrite writes the
+  block on the header's line there is no such line, and a comment there refuses the edit.  A
+  comment before an `elif`, `else` or `except` is in no hole's reach, so an edit that spells such
+  a clause is refused wherever one has such a comment.
 - **A value a literal cannot hold as text**: a raw string cannot escape its own quote, a comment
   cannot hold a line break, and a bytes literal holds ASCII only, so writing such a value would
   change more than the literal's text.
@@ -1538,7 +1620,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   the same pattern counts them, since rewriting one would change the other.
 - **A rewrite drops what no hole captures**, layout and the template's spelling replacing it, but
   never a comment or a trailing comma: one at a bracket's edge is carried to the rewrite's
-  matching bracket, a comma goes with a bracket the rewrite deletes, a bracket no node owns, as
+  matching bracket, one on a block's header line to the line the rewrite writes before the
+  block, one opening a block goes with the statements after it, a comma goes with a bracket the
+  rewrite deletes, a bracket no node owns, as
   round a Python `from` import's names, is kept round the same items, and any other comment in no
   capture refuses the edit.  A rewrite with no code is the exception: it
   [deletes](#deleting-code), and every comment inside the match goes with it.  A sequence hole
@@ -1562,7 +1646,13 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   attribute or a parameter.
 - **`""" """` is a single space**: a fence trims its padding only from content of two characters
   or more, so a lone space survives.
-- **A hole always matches at least one thing**, so `f($a...)` does not match `f()`.
+- **A hole without `~` always matches at least one thing**, so `f($a...)` does not match `f()`,
+  and `f($~a...)` does.
+- **A `~` sequence between statements takes statements where it can**, as the same sequence
+  without `~` would: over `w()`, `x()`, `w()`, `y()`, `x()`, the pattern `w()`, `$~mid...`,
+  `x()` matches from the first `w()` to the second `x()`, `$~mid...` taking `x()`, `w()`, `y()`,
+  rather than stopping empty at the first `x()`.  It is empty only where nothing it could take
+  leaves a match.
 - **A method call is a different shape from a plain call**: `handle_request($a, $b)` does not
   match `client.handle_request(a, b)`.
 - **A run of statements never crosses into another block.**

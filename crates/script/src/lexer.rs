@@ -39,12 +39,15 @@ pub enum TokenKind {
     Quoted(String),
     /// A backticked operand's content.
     Backticked(String),
-    /// `$name`, `$_`, `$name...` or `$...`: the name without `$`, and whether it is a sequence.
+    /// `$name`, `$_`, `$name...` or `$...`, each also with `~` after the `$`: the name without
+    /// `$`, whether it is a sequence, and whether it may be empty.
     Metavariable {
-        /// The name, without `$`; `_` for an unbound hole.
+        /// The name, without `$` or `~`; `_` for an unbound hole.
         name: String,
         /// Whether it is a sequence, written with a trailing `...`.
         sequence: bool,
+        /// Whether it may match nothing, written with `~` after the `$`.
+        may_be_empty: bool,
     },
     /// `$^`: a line break between two pieces.
     LineBreak,
@@ -84,9 +87,16 @@ impl fmt::Display for TokenKind {
             TokenKind::Number(n) => write!(f, "the number {n}"),
             TokenKind::Quoted(_) => f.write_str("a quoted operand"),
             TokenKind::Backticked(_) => f.write_str("a backticked operand"),
-            TokenKind::Metavariable { name, sequence } => {
-                write!(f, "`${name}{}`", if *sequence { "..." } else { "" })
-            }
+            TokenKind::Metavariable {
+                name,
+                sequence,
+                may_be_empty,
+            } => write!(
+                f,
+                "`${}{name}{}`",
+                if *may_be_empty { "~" } else { "" },
+                if *sequence { "..." } else { "" }
+            ),
             TokenKind::LineBreak => f.write_str("`$^`"),
             TokenKind::StartAnchor => f.write_str("`^`"),
             TokenKind::EndAnchor => f.write_str("`$`"),
@@ -229,11 +239,19 @@ fn dollar(bytes: &[u8], at: usize) -> (TokenKind, usize) {
     if bytes.get(i) == Some(&b'^') {
         return (TokenKind::LineBreak, i + 1);
     }
+    // `~` marks a hole that may be empty, only where a hole follows it.
+    let may_be_empty = bytes.get(i) == Some(&b'~')
+        && (bytes[i + 1..].starts_with(b"...")
+            || bytes.get(i + 1).is_some_and(|&c| is_word_start(c)));
+    if may_be_empty {
+        i += 1;
+    }
     if bytes[i..].starts_with(b"...") {
         return (
             TokenKind::Metavariable {
                 name: "_".into(),
                 sequence: true,
+                may_be_empty,
             },
             i + 3,
         );
@@ -248,7 +266,14 @@ fn dollar(bytes: &[u8], at: usize) -> (TokenKind, usize) {
         if sequence {
             i += 3;
         }
-        return (TokenKind::Metavariable { name, sequence }, i);
+        return (
+            TokenKind::Metavariable {
+                name,
+                sequence,
+                may_be_empty,
+            },
+            i,
+        );
     }
     (TokenKind::EndAnchor, at + 1)
 }
@@ -463,25 +488,50 @@ mod tests {
     }
 
     #[test]
+    fn a_tilde_after_the_sigil_marks_a_hole_that_may_be_empty() {
+        let hole = |name: &str, sequence| TokenKind::Metavariable {
+            name: name.into(),
+            sequence,
+            may_be_empty: true,
+        };
+        assert_eq!(
+            kinds("$~x $~_ $~xs... $~..."),
+            [
+                hole("x", false),
+                hole("_", false),
+                hole("xs", true),
+                hole("_", true)
+            ]
+        );
+        // Only before a hole: `$~` alone is the end anchor, and `~` is then unexpected.
+        assert!(tokens("$~ x").is_err());
+        assert_eq!(hole("xs", true).to_string(), "`$~xs...`");
+    }
+
+    #[test]
     fn dollar_forms_are_told_apart() {
         assert_eq!(
             kinds("$x $_ $xs... $... $^ $"),
             [
                 TokenKind::Metavariable {
                     name: "x".into(),
-                    sequence: false
+                    sequence: false,
+                    may_be_empty: false,
                 },
                 TokenKind::Metavariable {
                     name: "_".into(),
-                    sequence: false
+                    sequence: false,
+                    may_be_empty: false,
                 },
                 TokenKind::Metavariable {
                     name: "xs".into(),
-                    sequence: true
+                    sequence: true,
+                    may_be_empty: false,
                 },
                 TokenKind::Metavariable {
                     name: "_".into(),
-                    sequence: true
+                    sequence: true,
+                    may_be_empty: false,
                 },
                 TokenKind::LineBreak,
                 TokenKind::EndAnchor,
@@ -569,6 +619,7 @@ mod tests {
             TokenKind::Metavariable {
                 name: "x".into(),
                 sequence: true,
+                may_be_empty: false,
             },
             TokenKind::LineBreak,
             TokenKind::StartAnchor,

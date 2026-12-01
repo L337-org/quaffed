@@ -17,14 +17,14 @@
 
 use std::fmt;
 
-use quaffed_syntax::{Arena, Hole, ParseError, Pattern, Rewrite, Site};
+use quaffed_syntax::{Arena, Hole, NodeId, ParseError, Pattern, Rewrite, Site, hole_name_len};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::Ranged;
 
 use crate::pattern::{
-    Claim, DECORATED, identifier_len, node_spanning, parse_as, parse_either, placeholder_stem,
-    starred_where_refused,
+    Claim, DECORATED, Substituted, alike_separators, node_spanning, non_ascii_name, not_ascii,
+    parse_as, parse_either, placeholder_stem, starred_where_refused,
 };
 
 /// Why a rewrite template could not be compiled.  Each that has a place carries it as a byte
@@ -79,6 +79,34 @@ pub enum RewriteError {
         /// Where.
         offset: usize,
     },
+    /// A `$` before a name with a letter outside ASCII in it, `$é` or `$aé`, wherever it stands:
+    /// a hole's name is ASCII whatever the language, and such a `$` is no more text than one
+    /// before an ASCII name is.
+    NonAsciiName {
+        /// What was written, from `$` to the end of the identifier Python would read.
+        spelled: String,
+        /// Where.
+        offset: usize,
+    },
+    /// `$~name`, `$~name...` or `$~...` in a rewrite, wherever it stands.  A `~` says, where the
+    /// pattern binds a name, that it may be empty; a rewrite writes the name as `$name`, which
+    /// writes nothing where it captured nothing.
+    MayBeEmpty {
+        /// What was written.
+        spelled: String,
+        /// The same written without `~`.
+        plain: String,
+        /// Where.
+        offset: usize,
+    },
+    /// A name the pattern binds only with `~`, which may capture nothing, written where the code
+    /// cannot do without it, such as `x = $v` or `h(k=$v)`.
+    CannotBeLeftOut {
+        /// What was written.
+        spelled: String,
+        /// Where.
+        offset: usize,
+    },
     /// The template is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -93,7 +121,10 @@ impl RewriteError {
             | RewriteError::NotAName { offset, .. }
             | RewriteError::BindsNothing { offset, .. }
             | RewriteError::MixedHole { offset, .. }
-            | RewriteError::InsideAName { offset, .. } => Some(*offset),
+            | RewriteError::InsideAName { offset, .. }
+            | RewriteError::NonAsciiName { offset, .. }
+            | RewriteError::MayBeEmpty { offset, .. }
+            | RewriteError::CannotBeLeftOut { offset, .. } => Some(*offset),
             RewriteError::TooLong(_) => None,
         }
     }
@@ -138,6 +169,20 @@ impl fmt::Display for RewriteError {
                 f,
                 "\"{spelled}\" stands inside a name Python reads as one, so it cannot be written \
                  back there: a hole can stand for a whole name, but not for part of one"
+            ),
+            RewriteError::NonAsciiName { spelled, .. } => not_ascii(f, spelled),
+            RewriteError::MayBeEmpty { spelled, plain, .. } => write!(
+                f,
+                "\"{spelled}\" is written \"{plain}\" in a rewrite: the \"~\" says where the \
+                 pattern binds a name that it may be empty, and the rewrite writes nothing for a \
+                 name that captured nothing"
+            ),
+            RewriteError::CannotBeLeftOut { spelled, .. } => write!(
+                f,
+                "\"{spelled}\" may write nothing, since the pattern binds it with \"~\", but the code \
+                 cannot leave out what stands here without changing what is around it: write it \
+                 where the code can do without it, such as among a call's arguments, or bind it \
+                 without \"~\""
             ),
             RewriteError::TooLong(err) => err.fmt(f),
         }
@@ -216,6 +261,7 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     let has_code = arena.children(arena.root()).next().is_some();
     let parsed = ruff_python_parser::parse(parsed_text, ParseOptions::from(mode))
         .expect("text the arena was built from parses again");
+    let lists = crate::lists::lists(parsed_text, mode).map_err(|err| invalid(err, &substituted))?;
     let mut sites = Vec::new();
     for (i, ((claim, spelling), placed)) in claims
         .iter()
@@ -250,7 +296,22 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
                     && usize::from(range.end()) == name.end
                     && node_spanning(&arena, placed).is_some() =>
             {
-                Some(code_site(text, claim, *spelling, &bound)?)
+                let site = code_site(text, claim, *spelling, &bound)?;
+                let cutting = Cutting {
+                    lists: &lists,
+                    arena: &arena,
+                    parsed: parsed_text,
+                    mode,
+                    substituted: &substituted,
+                };
+                let node = node_spanning(&arena, placed).expect("checked above");
+                cutting.cut(
+                    site,
+                    node,
+                    claim,
+                    text,
+                    may_be_empty(pattern, name_of(claim)),
+                )?
             }
             _ => {
                 return Err(RewriteError::InsideAName {
@@ -262,6 +323,171 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
         sites.extend(site);
     }
     Ok(Rewrite::new(text.to_owned(), sites, has_code))
+}
+
+/// Whether `name` may capture nothing: every hole of `pattern` that binds it may be empty.
+fn may_be_empty(pattern: &Pattern, name: &str) -> bool {
+    let mut holes = pattern
+        .holes()
+        .filter(|(_, hole)| hole.name.as_deref() == Some(name))
+        .peekable();
+    holes.peek().is_some() && holes.all(|(_, hole)| hole.may_be_empty)
+}
+
+/// A parse error in `substituted`, the template with placeholders, as the template's own.
+fn invalid(err: ParseError, substituted: &Substituted) -> RewriteError {
+    match err {
+        ParseError::Invalid { message, offset } => RewriteError::Invalid {
+            message,
+            offset: substituted.written_offset(offset),
+        },
+        ParseError::TooLong(err) => RewriteError::TooLong(err),
+    }
+}
+
+/// The name a claim spells, or nothing for one that binds none.
+fn name_of(claim: &Claim) -> &str {
+    claim.hole.name.as_deref().unwrap_or("")
+}
+
+/// What [`Cutting::site`] gives: [`Site::when_empty`], [`Site::before`], [`Site::after`] and
+/// [`Site::around`].
+type Cut = (
+    std::ops::Range<usize>,
+    Option<usize>,
+    Option<usize>,
+    Option<std::ops::Range<usize>>,
+);
+
+/// A template's text as parsed, with what deciding what a code site takes with it reads.
+struct Cutting<'a> {
+    lists: &'a [Vec<std::ops::Range<usize>>],
+    arena: &'a Arena<'a>,
+    parsed: &'a str,
+    mode: Mode,
+    substituted: &'a Substituted,
+}
+
+impl Cutting<'_> {
+    /// `site`, the code site `node` written at `claim` in `text`, with what it takes with it
+    /// where its name captured nothing ([`Cutting::site`]); or, where the code cannot do without
+    /// it and its name `may_be_empty`, why it is refused.
+    fn cut(
+        &self,
+        mut site: Site,
+        node: NodeId,
+        claim: &Claim,
+        text: &str,
+        may_be_empty: bool,
+    ) -> Result<Option<Site>, RewriteError> {
+        match self.site(node, claim) {
+            Some(cut) => (site.when_empty, site.before, site.after, site.around) = cut,
+            None if may_be_empty => {
+                return Err(RewriteError::CannotBeLeftOut {
+                    spelled: text[claim.written.clone()].to_owned(),
+                    offset: claim.written.start,
+                });
+            }
+            None => {}
+        }
+        Ok(Some(site))
+    }
+
+    /// The tree of the template with `cut` taken out, as its kinds in pre-order, if it parses.
+    fn shape(&self, cut: &std::ops::Range<usize>) -> Option<Vec<&'static str>> {
+        let text = format!("{}{}", &self.parsed[..cut.start], &self.parsed[cut.end..]);
+        let arena = parse_as(&text, self.mode).ok()?;
+        Some(arena.nodes().map(|n| arena.kind(n).name()).collect())
+    }
+
+    /// The template's tree less `gone` and what it holds, as its kinds in pre-order.
+    fn without(&self, gone: NodeId) -> Vec<&'static str> {
+        let outer = self.arena.range(gone);
+        self.arena
+            .nodes()
+            .filter(|&node| {
+                let range = self.arena.range(node);
+                !(node >= gone && outer.start <= range.start && range.end <= outer.end)
+            })
+            .map(|node| self.arena.kind(node).name())
+            .collect()
+    }
+
+    fn written(&self, range: &std::ops::Range<usize>) -> std::ops::Range<usize> {
+        self.substituted.written_offset(range.start)..self.substituted.written_offset(range.end)
+    }
+
+    /// What the code site `node`, written at `claim`, takes with it where its name captured
+    /// nothing, in the template as written, asking Python's parser: the template less what it
+    /// takes must be its tree less the site, or less the node around it that held only it, which
+    /// the code then leaves out, as Python does a class's empty brackets.  Where the site is an
+    /// item of a list whose separators on either side are alike, where those separators start and
+    /// end, so that items side by side go together; elsewhere, the site with the layout before
+    /// it, and a comma before that where the code is the same without it, as after a `/`.  Where
+    /// every item of a node is such a site and the node goes when they all do, that node.  `None`
+    /// where the code cannot do without it.
+    fn site(&self, node: NodeId, claim: &Claim) -> Option<Cut> {
+        let range = self.arena.range(node);
+        let parent = self
+            .arena
+            .nodes()
+            .find(|&n| self.arena.children(n).any(|c| c == node));
+        let fits = |cut: &std::ops::Range<usize>| {
+            self.shape(cut).is_some_and(|shape| {
+                shape == self.without(node) || parent.is_some_and(|up| shape == self.without(up))
+            })
+        };
+        // A node that holds only sites and goes when they all do.
+        let around = parent.and_then(|up| {
+            let children: Vec<NodeId> = self.arena.children(up).collect();
+            let whole = self.arena.range(up);
+            let span = self.arena.range(children[0]).start
+                ..self.arena.range(children[children.len() - 1]).end;
+            (whole != span
+                && self.shape(&whole).is_some()
+                && self.shape(&whole) == self.shape(&span))
+            .then(|| self.written(&whole))
+        });
+        let place = self.lists.iter().find_map(|list| {
+            list.iter()
+                .position(|item| *item == range)
+                .map(|at| (list, at))
+        });
+        if let Some((list, at)) =
+            place.filter(|&(list, at)| list.len() > 1 && alike_separators(self.parsed, list, at))
+        {
+            let before = at.checked_sub(1).map(|before| list[before].end);
+            let after = list.get(at + 1).map(|after| after.start);
+            let cut =
+                before.map_or_else(|| range.start..after.unwrap_or(range.end), |b| b..range.end);
+            return fits(&cut).then(|| {
+                (
+                    claim.written.clone(),
+                    before.map(|b| self.substituted.written_offset(b)),
+                    after.map(|a| self.substituted.written_offset(a)),
+                    around,
+                )
+            });
+        }
+        // Alone: with the layout before it, and a comma before that, where the code allows.
+        let text = self.parsed;
+        let spaced = text[..range.start].trim_end_matches([' ', '\t']).len();
+        let comma = text[..spaced]
+            .strip_suffix(',')
+            .map(|before| before.trim_end_matches([' ', '\t']).len());
+        let alone = [comma, Some(spaced), Some(range.start)]
+            .into_iter()
+            .flatten()
+            .map(|start| start..range.end)
+            .find(|cut| fits(cut))?;
+        let when_empty = match parent {
+            Some(up) if self.shape(&alone) == Some(self.without(up)) && around.is_some() => {
+                around.clone().expect("checked")
+            }
+            _ => self.written(&alone),
+        };
+        Some((when_empty, None, None, around))
+    }
 }
 
 /// The site a claim inside a string, an f-string's or t-string's literal part, or a comment
@@ -292,6 +518,10 @@ fn literal_site(
         });
     }
     Ok(Some(Site {
+        when_empty: written.clone(),
+        before: None,
+        after: None,
+        around: None,
         written,
         name: name.to_owned(),
         in_literal: true,
@@ -331,8 +561,46 @@ fn code_site(
             written: claim.written.clone(),
             name: name.to_owned(),
             in_literal: false,
+            when_empty: claim.written.clone(),
+            before: None,
+            after: None,
+            around: None,
         }),
     }
+}
+
+/// Refuses what the `$` at `start` of `text` spells, if it is a name with a letter outside ASCII
+/// in it, or a hole written with `~`: neither is ever text in a template.
+fn refused_spelling(text: &str, start: usize) -> Result<(), RewriteError> {
+    let after = start + 1;
+    let foreign = non_ascii_name(&text[start..]);
+    if foreign > 0 {
+        return Err(RewriteError::NonAsciiName {
+            spelled: text[start..start + foreign].to_owned(),
+            offset: start,
+        });
+    }
+    if let Some(rest) = text[after..].strip_prefix('~') {
+        let length = if rest.starts_with("...") {
+            3
+        } else {
+            let name = hole_name_len(rest);
+            name + if name > 0 && rest[name..].starts_with("...") {
+                3
+            } else {
+                0
+            }
+        };
+        if length > 0 {
+            let end = after + 1 + length;
+            return Err(RewriteError::MayBeEmpty {
+                spelled: text[start..end].to_owned(),
+                plain: format!("${}", &text[after + 1..end]),
+                offset: start,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Every `$` the template spells before a name, a brace or `...`, in order, with how it is
@@ -346,8 +614,9 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
     while let Some(found) = text[at..].find('$') {
         let start = at + found;
         let after = start + 1;
+        refused_spelling(text, start)?;
         if text[after..].starts_with('{') {
-            let length = identifier_len(&text[after + 1..]);
+            let length = hole_name_len(&text[after + 1..]);
             let close = after + 1 + length;
             if length == 0 || !text[close..].starts_with('}') {
                 let line_end = text[after..].find('\n').map_or(text.len(), |i| after + i);
@@ -370,6 +639,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
                 hole: Hole {
                     name: Some(text[after + 1..close].to_owned()),
                     sequence: false,
+                    may_be_empty: false,
                 },
             });
             spellings.push(Spelling::Braced);
@@ -382,13 +652,14 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
                 hole: Hole {
                     name: None,
                     sequence: true,
+                    may_be_empty: false,
                 },
             });
             spellings.push(Spelling::Dots);
             at = after + 3;
             continue;
         }
-        let length = identifier_len(&text[after..]);
+        let length = hole_name_len(&text[after..]);
         if length == 0 {
             // A bare `$`, or one before something that is neither a name nor a brace: text.
             at = after;
@@ -411,6 +682,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
             hole: Hole {
                 name: Some(name.to_owned()),
                 sequence,
+                may_be_empty: false,
             },
         });
         spellings.push(Spelling::Bare);
@@ -643,6 +915,74 @@ mod tests {
             refused("call(${a}_b)"),
             RewriteError::InsideAName { .. }
         ));
+    }
+
+    #[test]
+    fn a_name_outside_ascii_is_refused_in_code_and_in_a_string() {
+        for (text, spelled) in [
+            ("g($é)", "$é"),
+            ("g(\"$é\")", "$é"),
+            ("g(\"$aé\")", "$aé"),
+            ("g(\"${é}\")", "${é}"),
+        ] {
+            assert!(
+                matches!(
+                    refused(text),
+                    RewriteError::NonAsciiName { spelled: found, offset: _ } if found == spelled
+                ),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_name_that_may_capture_nothing_is_refused_where_the_code_cannot_do_without_it() {
+        let pattern = compile_pattern("f($~a)").expect("compiles");
+        for (template, offset) in [("x = $a", 4), ("h(k=$a)", 4), ("1 < $a == 2", 4)] {
+            let err = compile_rewrite(template, &pattern).expect_err(template);
+            assert_eq!(
+                err,
+                RewriteError::CannotBeLeftOut {
+                    spelled: "$a".into(),
+                    offset
+                },
+                "{template:?}"
+            );
+        }
+        for template in ["g($a)", "g(1, $a)", "return $a", "1 < $a < 2"] {
+            assert!(compile_rewrite(template, &pattern).is_ok(), "{template:?}");
+        }
+        // A name bound without `~` as well always captures something.
+        let both = compile_pattern("f($~a) + g($a)").expect("compiles");
+        assert!(compile_rewrite("x = $a", &both).is_ok());
+        assert!(matches!(
+            refused("g($~aé)"),
+            RewriteError::NonAsciiName { spelled, .. } if spelled == "$~aé"
+        ));
+    }
+
+    #[test]
+    fn a_hole_that_may_be_empty_is_written_without_its_tilde() {
+        let err = refused("g($~a)");
+        assert_eq!(
+            err,
+            RewriteError::MayBeEmpty {
+                spelled: "$~a".into(),
+                plain: "$a".into(),
+                offset: 2
+            }
+        );
+        assert!(
+            err.to_string()
+                .starts_with("\"$~a\" is written \"$a\" in a rewrite"),
+            "{err}"
+        );
+        assert!(
+            matches!(refused("g(\"$~a...\")"), RewriteError::MayBeEmpty { plain, .. } if plain == "$a...")
+        );
+        assert!(
+            matches!(refused("g($~...)"), RewriteError::MayBeEmpty { plain, .. } if plain == "$...")
+        );
     }
 
     #[test]
