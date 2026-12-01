@@ -184,6 +184,7 @@ fn nested(
     // Lexed once for the first level, which widening the captures reads too.
     let first_lexed = language.lex(text);
     let captured = &whole_brackets(language, text, arena, &first_lexed, captured);
+    let captured = &leading_comments(text, arena, &first_lexed, captured);
     let depths = depths(captured).map_err(|(later, earlier)| {
         let earlier = at(captured[earlier].range.start);
         Refused {
@@ -375,6 +376,107 @@ fn whole_brackets(
             left_out: found.left_out.clone(),
         })
         .collect()
+}
+
+/// `captured` with each capture that starts at a block's first statement widened back over the
+/// comments on lines of their own before it, within its match: such a comment is the block's, as
+/// a reader of the pattern would point at it with the statements, so a hole for them takes it
+/// and writes it back.  A comment on the header's own line is the header's, and is carried to
+/// the line the rewrite writes before the block instead ([`carry_header_comments`]).
+fn leading_comments(
+    text: &str,
+    arena: &Arena<'_>,
+    lexed: &Lexed,
+    captured: &[Captured],
+) -> Vec<Captured> {
+    let firsts = block_starts(arena);
+    let line_start = |at: usize| text[..at].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+    // The comment that is all of the line before the one `at` starts, if it is one.
+    let own_line_before = |at: usize| -> Option<usize> {
+        let line = line_start(at);
+        let previous = line.checked_sub(1)?;
+        let previous = if text[..previous].ends_with('\r') && text[previous..].starts_with('\n') {
+            previous - 1
+        } else {
+            previous
+        };
+        let start = line_start(previous);
+        let content = text[start..previous].trim_start();
+        if content.is_empty() {
+            // A blank line: what stands above it decides, so the search goes on from it.
+            return Some(start);
+        }
+        let comment = previous - content.len();
+        lexed
+            .comments
+            .iter()
+            .any(|c| c.start == comment && c.end == previous)
+            .then_some(comment)
+    };
+    let widened = |found: &Captured, capture: &Range<usize>| -> Range<usize> {
+        if capture.is_empty() || !firsts.contains(&capture.start) {
+            return capture.clone();
+        }
+        let mut start = capture.start;
+        let mut at = capture.start;
+        while let Some(above) = own_line_before(at) {
+            if above < found.range.start || above == at {
+                break;
+            }
+            if lexed.comments.iter().any(|c| c.start == above) {
+                start = above;
+            }
+            at = above;
+        }
+        start..capture.end
+    };
+    captured
+        .iter()
+        .map(|found| Captured {
+            range: found.range.clone(),
+            captures: found
+                .captures
+                .iter()
+                .map(|capture| widened(found, capture))
+                .collect(),
+            left_out: found.left_out.clone(),
+        })
+        .collect()
+}
+
+/// Where each block's first statement starts: a statement whose sibling before it, if any, is no
+/// statement of the same list.
+fn block_starts(arena: &Arena<'_>) -> HashSet<usize> {
+    let mut firsts = HashSet::new();
+    for node in arena.nodes() {
+        let mut before: Option<NodeId> = None;
+        for child in arena.children(node) {
+            if let Some(list) = arena.list(child)
+                && before.is_none_or(|before| arena.list(before) != Some(list))
+            {
+                firsts.insert(arena.range(child).start);
+            }
+            before = Some(child);
+        }
+    }
+    firsts
+}
+
+/// `range` of `text`, lexed as `lexed`, less the comments and whitespace it starts with.
+fn past_comments(text: &str, lexed: &Lexed, range: &Range<usize>) -> Range<usize> {
+    let mut start = range.start;
+    loop {
+        let rest = &text[start..range.end];
+        let skipped = start + (rest.len() - rest.trim_start().len());
+        match lexed
+            .comments
+            .iter()
+            .find(|comment| comment.start == skipped)
+        {
+            Some(comment) if comment.end < range.end => start = comment.end,
+            _ => return skipped..range.end,
+        }
+    }
 }
 
 /// What widens a stretch of code to the whole of what it stands for: the brackets it holds one
@@ -1576,10 +1678,12 @@ fn regrouped(
     let lexed = before.language.lex(out);
     let continuation = before.language.editing().line_continuation;
     let site = sites.iter().find(|site| {
-        let whole = unwrapped(out, &lexed, continuation, &site.range)
+        // Comments a block's statements took with them ([`leading_comments`]) are no code.
+        let range = past_comments(out, &lexed, &site.range);
+        let whole = unwrapped(out, &lexed, continuation, &range)
             .iter()
             .any(|range| code.whole(range))
-            || (site.sequence && is_run(out, &lexed, continuation, &code, &site.range));
+            || (site.sequence && is_run(out, &lexed, continuation, &code, &range));
         // A tuple's own brackets are part of it, so one the rewrite brackets, `wrap(($x))`, is
         // whole only with them.  Brackets that make some other node - a call's, in `wrap($x)` -
         // do not count, so the node they close must be the kind of code that was captured.
@@ -1922,18 +2026,118 @@ fn render(
             .collect(),
         None => code,
     };
+    let carried: Vec<Range<usize>> = gaps
+        .between
+        .into_iter()
+        .flatten()
+        .chain(gaps.items.into_iter().map(|(_, gap)| gap))
+        .flat_map(|gap| gap.carried)
+        .collect();
+    let header = Header {
+        text,
+        arena,
+        lexed,
+        found,
+        names,
+        carried: &carried,
+    };
+    let (written, code, headers) = header.carry(written, code);
     Ok(Rendered {
         text: written,
         code,
-        carried: gaps
-            .between
-            .into_iter()
-            .flatten()
-            .chain(gaps.items.into_iter().map(|(_, gap)| gap))
-            .flat_map(|gap| gap.carried)
-            .collect(),
+        carried: carried.into_iter().chain(headers).collect(),
         escaped,
     })
+}
+
+/// What carrying a match's header comments reads: the file, the match and its captures, and the
+/// layout already carried between holes.
+struct Header<'a> {
+    text: &'a str,
+    arena: &'a Arena<'a>,
+    lexed: &'a Lexed,
+    found: &'a Captured,
+    names: &'a [&'a str],
+    carried: &'a [Range<usize>],
+}
+
+impl Header<'_> {
+    /// `written`, the rewrite of the match, with each comment that stood after a block's header on
+    /// the header's own line carried to the end of the line the rewrite writes before that block,
+    /// and `code`, where each code site was written, moved to match; and the comments carried.  Such
+    /// a comment is the header's, as `class C:  # noqa` is, so it stays on the header line rather
+    /// than going with the block's statements ([`leading_comments`]).  It is carried where the
+    /// capture that holds the block's first statement is written at the start of a line, and the
+    /// comment is in no capture nor carried already between holes; any other is left for the check
+    /// that refuses a dropped comment.
+    fn carry(
+        &self,
+        mut written: String,
+        mut code: Vec<CodeSite>,
+    ) -> (String, Vec<CodeSite>, Vec<Range<usize>>) {
+        let Header {
+            text,
+            arena,
+            lexed,
+            found,
+            names,
+            carried: already,
+        } = *self;
+        let firsts = block_starts(arena);
+        let mut carried = Vec::new();
+        let line_start =
+            |text: &str, at: usize| text[..at].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+        for comment in &lexed.comments {
+            if comment.start < found.range.start || found.range.end < comment.end {
+                continue;
+            }
+            // On a line that holds code before it, and in no capture.
+            let before = &text[line_start(text, comment.start)..comment.start];
+            let within =
+                |outer: &Range<usize>| outer.start <= comment.start && comment.end <= outer.end;
+            if before.trim().is_empty()
+                || found.captures.iter().any(within)
+                || already.iter().any(within)
+            {
+                continue;
+            }
+            // The capture that starts on the next line holding anything, with nothing but layout
+            // between: the block the header opens.
+            let Some(index) = found.captures.iter().position(|capture| {
+                let between = &text[comment.end..capture.start.max(comment.end)];
+                capture.start >= comment.end
+                    && between.trim().is_empty()
+                    && between.contains(['\n', '\r'])
+                    && firsts.contains(&past_comments(text, lexed, capture).start)
+            }) else {
+                continue;
+            };
+            let Some(site) = code.iter().position(|(_, _, name, _)| name == names[index]) else {
+                continue;
+            };
+            let at = code[site].0.start;
+            let line = line_start(&written, at);
+            if !written[line..at].trim().is_empty() || line == 0 {
+                continue;
+            }
+            // The end of the line before, less any space it ends with.
+            let mut end = line - 1;
+            if written[..end].ends_with('\r') && written[end..].starts_with('\n') {
+                end -= 1;
+            }
+            let end = written[..end].trim_end_matches([' ', '\t']).len();
+            let spacing = &before[before.trim_end().len()..];
+            let insert = format!("{spacing}{}", &text[comment.clone()]);
+            written.insert_str(end, &insert);
+            for (range, _, _, _) in &mut code {
+                if range.start >= end {
+                    *range = range.start + insert.len()..range.end + insert.len();
+                }
+            }
+            carried.push(comment.clone());
+        }
+        (written, code, carried)
+    }
 }
 
 /// One match to render, with what rendering it reads.
@@ -3155,6 +3359,48 @@ mod tests {
             .unwrap()
             .as_deref(),
             Some("def h(a, /): pass\n")
+        );
+    }
+
+    #[test]
+    fn a_block_s_opening_comments_go_with_its_statements_and_its_header() {
+        let with = "class $c($~b...):\n    $body...";
+        let base = "class $c($b..., Base):\n    $body...";
+        // On lines of their own, with the statements; on the header's line, with the header.
+        assert_eq!(
+            ok(
+                with,
+                base,
+                "class C:  # head\n    # one\n\n    # two\n    x = 1\n"
+            ),
+            "class C(Base):  # head\n    # one\n\n    # two\n    x = 1\n"
+        );
+        // At any depth.
+        assert_eq!(
+            ok(
+                with,
+                base,
+                "def f():\n    class C:\n        # lead\n        pass\n"
+            ),
+            "def f():\n    class C(Base):\n        # lead\n        pass\n"
+        );
+        assert_eq!(
+            ok(
+                "def $f($~p...):\n    $body...",
+                "def $f($p...):\n    $body...",
+                "def legacy():  # noqa: C901\n    return 1\n"
+            ),
+            "def legacy():  # noqa: C901\n    return 1\n"
+        );
+        // Written on the header's line, the block leaves no line for the header's comment.
+        assert!(
+            replaced(
+                "class $c($~b...): $body...",
+                "class $c($b...): $body...",
+                "class C:  # head\n    pass\n"
+            )
+            .unwrap_err()
+            .contains("the comment \"# head\" is in the match but in no capture")
         );
     }
 

@@ -398,11 +398,14 @@ const IDENTITIES: &[&str] = &[
     // inside an argument list, beside a comma outside the match.
     "$x[$i]",
     "$a + $b",
-    // Holes that may be empty: none or some, and a `/` or a bare `*` at a sequence's edge.  Not
-    // a `def` or a `class`, whose comment between the colon and the body's first statement is in
-    // no capture, so that its rewrite is refused.
+    // Holes that may be empty: none or some, a `/` or a bare `*` at a sequence's edge, and a
+    // class's brackets, left out where they would hold nothing; and a block's opening comments,
+    // with its statements or its header.  Not a `def`: a block template re-indents a body indented
+    // by spaces with tabs where the file's first indented block uses tabs, as the synthetic
+    // corpus's has it, which is no part of these rules.
     "$f($~args...)",
     "lambda $~params...: $body",
+    "class $c($~bases...):\n    $body...",
 ];
 
 /// Renames there and back: a pattern, the name in it renamed, the new name, and the pattern

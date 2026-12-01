@@ -325,6 +325,11 @@ where it lives:
   the match's refuses the edit.  Every match's layout is decided before any is written.
 - **What the pattern ignored must survive, or the edit is refused**, exit 9: a comment no capture
   writes back, unless carried at a bracket's edge, and a trailing comma with no one place to go.
+  A block's comments are its statements' or its header's, not left between them: comments on
+  lines of their own before a block's first statement widen the capture that starts there
+  (`leading_comments`), and one on the header's line is carried to the end of the line the
+  rewrite writes before that capture (`carry_header_comments`), since a reader points at each
+  with the code it stands beside (principle 7).
 - **Unnamed holes are named** (`name_every_hole`), so a bracket inside what a hole matched is the
   hole's.
 - **Matches nested in one another's holes are rewritten in levels** (`nested`); other overlaps are

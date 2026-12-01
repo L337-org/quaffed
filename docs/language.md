@@ -1306,9 +1306,13 @@ written.  A replace whose count does not hold says so first, exit 2, as any edit
   [exit 9]
   ```
 
-  A comment on a compound statement's header, before the first statement of its body, or before
-  an `elif`, `else` or `except` is in no hole's reach, so an edit that spells such a header is
-  refused wherever one has such a comment.
+  A comment on lines of its own before the first statement of a block goes with the hole that
+  takes that statement, and one after a compound statement's header, on the header's line, is
+  carried to the end of the line the rewrite writes before the block: so `class $c($b...):` then
+  `$body...` rewrites a class whatever comments open its body.  Where the rewrite writes the
+  block on the header's line there is no such line, and a comment there refuses the edit.  A
+  comment before an `elif`, `else` or `except` is in no hole's reach, so an edit that spells such
+  a clause is refused wherever one has such a comment.
 - **A value a literal cannot hold as text**: a raw string cannot escape its own quote, a comment
   cannot hold a line break, and a bytes literal holds ASCII only, so writing such a value would
   change more than the literal's text.
@@ -1613,7 +1617,9 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   the same pattern counts them, since rewriting one would change the other.
 - **A rewrite drops what no hole captures**, layout and the template's spelling replacing it, but
   never a comment or a trailing comma: one at a bracket's edge is carried to the rewrite's
-  matching bracket, a comma goes with a bracket the rewrite deletes, a bracket no node owns, as
+  matching bracket, one on a block's header line to the line the rewrite writes before the
+  block, one opening a block goes with the statements after it, a comma goes with a bracket the
+  rewrite deletes, a bracket no node owns, as
   round a Python `from` import's names, is kept round the same items, and any other comment in no
   capture refuses the edit.  A rewrite with no code is the exception: it
   [deletes](#deleting-code), and every comment inside the match goes with it.  A sequence hole
