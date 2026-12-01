@@ -139,6 +139,24 @@ jobs:
       - name: No lint warnings
         run: cargo clippy --all-targets --locked -- -D warnings
 
+  rustdoc:
+    runs-on: [ubuntu-latest]
+    name: rustdoc
+    timeout-minutes: 15
+    steps:
+      - name: Check out source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # With private items, so that a broken link in a private item's documentation is found as
+      # well as a public item's link to a private one, which this build still reports.
+      - name: No documentation warnings
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --workspace --no-deps --locked --document-private-items
+
   tools:
     # Every cargo-installed tool in tools.toml builds at its pinned version.  The install is
     # cached on a hash of the manifest, so this costs a cache restore until tools.toml changes;

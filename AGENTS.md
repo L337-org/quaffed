@@ -78,6 +78,7 @@ cargo run -- <args>                                # run quaff
 cargo test --workspace --locked                    # all tests
 cargo test --locked --test licence_headers         # one integration test file
 cargo clippy --all-targets --locked -- -D warnings # lint, as CI runs it
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked --document-private-items # documentation warnings, as CI checks them
 cargo fmt --all                                    # format
 cargo fmt --all -- --check                         # format check, as CI runs it
 scripts/install-tools --all                        # every verification tool, at its pinned version
