@@ -1084,7 +1084,7 @@ layout stands instead.
   it, items side by side going together: ``replace `f($~a...)` with `g(0, $a...)` expect 1``
   writes `g(0)` over `f()`.  Where that leaves something the language writes no differently
   without, it goes too where the file wrote none: a class's empty brackets in Python go over
-  `class C:` and stay over `class C():`.
+  `class C:` and stay over `class C():`, a comment inside them included.
 - **In a string, an f-string's or t-string's literal part, or a comment**, `$name` and `${name}`
   write the captured source text, quotes and all, as text: in a string, whatever it would
   otherwise read as its end or as code - a quote, a backslash, a line break in a one-line string,
