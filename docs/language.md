@@ -1069,8 +1069,9 @@ with `f($a..., 4)` expect 1`` over a call written one argument to a line changes
 argument's line.  A rewrite that reorders holes keeps the layout between the places they fill,
 whichever hole fills each, but not a comment there, which was written about the code beside it:
 such an edit is refused, as any that would drop a comment is.
-Between two statement holes the template writes one after the other, the file's blank lines
-stand, before the template's own indentation: rewriting a class as `$a...` then `$b...` keeps the
+Between two statement holes the template writes one after the other, and between a header and
+the hole that writes its block's first statements, the file's blank lines stand, before the
+template's own indentation: rewriting a class as `$a...` then `$b...` keeps the
 blank line between two methods.  Where the template writes a blank line there itself, its own
 layout stands instead.
 
@@ -1082,7 +1083,8 @@ layout stands instead.
 - **A name that matched nothing writes nothing**, and in code takes with it the separator beside
   it, items side by side going together: ``replace `f($~a...)` with `g(0, $a...)` expect 1``
   writes `g(0)` over `f()`.  Where that leaves something the language writes no differently
-  without, it goes too: a class's empty brackets in Python.
+  without, it goes too where the file wrote none: a class's empty brackets in Python go over
+  `class C:` and stay over `class C():`.
 - **In a string, an f-string's or t-string's literal part, or a comment**, `$name` and `${name}`
   write the captured source text, quotes and all, as text: in a string, whatever it would
   otherwise read as its end or as code - a quote, a backslash, a line break in a one-line string,
