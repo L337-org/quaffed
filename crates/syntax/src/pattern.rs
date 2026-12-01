@@ -5,6 +5,23 @@
 
 use crate::{Arena, NodeId};
 
+/// The length in bytes of the hole name `text` starts with, or 0 if it starts with none.  A
+/// hole is quaff's, not the edited language's, so its name follows one rule whatever language a
+/// pattern is in, the rule a script's `$name` follows everywhere else: ASCII letters, digits and
+/// `_`, not starting with a digit.
+#[must_use]
+pub fn hole_name_len(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    match bytes.first() {
+        Some(c) if c.is_ascii_alphabetic() || *c == b'_' => {}
+        _ => return 0,
+    }
+    bytes
+        .iter()
+        .position(|c| !c.is_ascii_alphanumeric() && *c != b'_')
+        .unwrap_or(bytes.len())
+}
+
 /// One hole in a pattern: what it binds, and whether it stands for one node or a sequence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hole {
@@ -13,6 +30,10 @@ pub struct Hole {
     /// Whether it stands for a sequence of one or more nodes, `$name...` and `$...`, rather
     /// than one node.
     pub sequence: bool,
+    /// Whether it may also match nothing, written with `~` after the `$`: a sequence of zero or
+    /// more nodes, or zero or one node.  Where it matches nothing it takes a separator beside it
+    /// with it, and where it can match something it does ([`crate::find`]).
+    pub may_be_empty: bool,
 }
 
 /// A pattern: its own arena, and the nodes in it that are holes.
@@ -24,6 +45,10 @@ pub struct Hole {
 pub struct Pattern {
     arena: Arena<'static>,
     holes: Vec<(NodeId, Hole)>,
+    /// The holes that may be empty that are items of a list, in order.
+    items: Vec<NodeId>,
+    /// The nodes that are left out where every hole in them is empty, in order.
+    vanishing: Vec<NodeId>,
 }
 
 impl Pattern {
@@ -46,7 +71,114 @@ impl Pattern {
             holes.windows(2).all(|pair| pair[0].0 != pair[1].0),
             "a pattern compiler named one node as two holes"
         );
-        Pattern { arena, holes }
+        Pattern {
+            arena,
+            holes,
+            items: Vec::new(),
+            vanishing: Vec::new(),
+        }
+    }
+
+    /// The same pattern with each hole's name as `name` gives it, from the hole's index in
+    /// pre-order and the hole: what it marks, and each hole's kind, unchanged.
+    #[must_use]
+    pub fn renamed(&self, mut name: impl FnMut(usize, &Hole) -> Option<String>) -> Pattern {
+        let holes = self
+            .holes
+            .iter()
+            .enumerate()
+            .map(|(i, (node, hole))| {
+                let name = name(i, hole);
+                (
+                    *node,
+                    Hole {
+                        name,
+                        ..hole.clone()
+                    },
+                )
+            })
+            .collect();
+        Pattern {
+            arena: self.arena.clone(),
+            holes,
+            items: self.items.clone(),
+            vanishing: self.vanishing.clone(),
+        }
+    }
+
+    /// The pattern with `items` marked as items of a list ([`Pattern::is_item`]): each a hole
+    /// that may be empty.
+    ///
+    /// # Panics
+    ///
+    /// If one is not such a hole, which is a defect in the language's pattern compiler.
+    #[must_use]
+    pub fn with_items(mut self, mut items: Vec<NodeId>) -> Pattern {
+        items.sort_unstable();
+        assert!(
+            items
+                .iter()
+                .all(|node| self.hole(*node).is_some_and(|hole| hole.may_be_empty)),
+            "a pattern compiler marked as an item what is no hole that may be empty"
+        );
+        self.items = items;
+        self
+    }
+
+    /// The pattern with `vanishing` marked as left out where every hole in them is empty
+    /// ([`Pattern::vanishes`]): each a node that is no hole and holds holes, all of which may be
+    /// empty.
+    ///
+    /// # Panics
+    ///
+    /// If one is not such a node, which is a defect in the language's pattern compiler.
+    #[must_use]
+    pub fn with_vanishing(mut self, mut vanishing: Vec<NodeId>) -> Pattern {
+        vanishing.sort_unstable();
+        assert!(
+            vanishing.iter().all(|&node| {
+                let inside: Vec<&Hole> = self.holes_within(node).map(|(_, hole)| hole).collect();
+                self.hole(node).is_none()
+                    && !inside.is_empty()
+                    && inside.iter().all(|hole| hole.may_be_empty)
+            }),
+            "a pattern compiler marked as vanishing what is no node of holes that may be empty"
+        );
+        self.vanishing = vanishing;
+        self
+    }
+
+    /// Whether `node`, a hole that may be empty, is an item of a list, whose separator beside it
+    /// goes with it where it matches nothing: `f(1, $~a...)` then matches `f(1)`.  Elsewhere such
+    /// a hole leaves out only itself, `return $~v` matching `return`.  Which places are lists is
+    /// the language's, so its compiler says.
+    #[must_use]
+    pub fn is_item(&self, node: NodeId) -> bool {
+        self.items.binary_search(&node).is_ok()
+    }
+
+    /// Whether `node` is left out where every hole in it is empty, as the language leaves out
+    /// such a node where it holds nothing: Python's `class C():` is `class C:`, so
+    /// `class $c($~b...)` matches `class C:`.  The language's compiler says which.
+    #[must_use]
+    pub fn vanishes(&self, node: NodeId) -> bool {
+        self.vanishing.binary_search(&node).is_ok()
+    }
+
+    /// Whether a match may leave `node` out: a hole that may be empty, or a node that vanishes.
+    #[must_use]
+    pub fn may_be_left_out(&self, node: NodeId) -> bool {
+        self.hole(node).is_some_and(|hole| hole.may_be_empty) || self.vanishes(node)
+    }
+
+    /// Every hole within `node`, itself included, in pre-order.
+    pub fn holes_within(&self, node: NodeId) -> impl Iterator<Item = (NodeId, &Hole)> {
+        let outer = self.arena.range(node);
+        self.holes.iter().filter_map(move |(hole, spelled)| {
+            let range = self.arena.range(*hole);
+            (*hole >= node && outer.start <= range.start && range.end <= outer.end)
+                .then_some((*hole, spelled))
+        })
     }
 
     /// The pattern's arena, over the text its language's parser was given.
@@ -162,10 +294,14 @@ impl Pattern {
         self.holes.iter().map(|(node, hole)| (*node, hole))
     }
 
-    /// A sequence hole at the start or end of a pattern of several statements in a row, if the
-    /// pattern has one, the leading one first: a hole nothing in the pattern bounds on that
-    /// side.  Every language's compiler refuses such a pattern, and [`crate::find`] treats one
-    /// as a defect in the compiler.
+    /// A sequence hole, or a hole that may be empty, at the start or end of a pattern of several
+    /// statements in a row, if the pattern has one, the leading one first: a hole nothing in the
+    /// pattern bounds on that side.  Every language's compiler refuses such a pattern, and
+    /// [`crate::find`] treats one as a defect in the compiler.
+    ///
+    /// A hole that may be empty there is bounded, taking one statement at most, but every match
+    /// that takes one is found again from the next statement without it, so the same code would
+    /// be matched twice over.
     ///
     /// A run of statements is matched wherever it can start, so such a hole would reach to the
     /// edge of the block it stands in - at a module's top level, most of a file - and a match
@@ -180,7 +316,10 @@ impl Pattern {
         }
         [content[0], content[content.len() - 1]]
             .into_iter()
-            .find(|node| self.hole(*node).is_some_and(|hole| hole.sequence))
+            .find(|node| {
+                self.hole(*node)
+                    .is_some_and(|hole| hole.sequence || hole.may_be_empty)
+            })
     }
 }
 
@@ -204,6 +343,7 @@ mod tests {
         Hole {
             name: Some(name.to_owned()),
             sequence: false,
+            may_be_empty: false,
         }
     }
 
@@ -251,6 +391,7 @@ mod tests {
                     Hole {
                         name: None,
                         sequence: true,
+                        may_be_empty: false,
                     },
                 )
             })
@@ -288,6 +429,7 @@ mod tests {
                 Hole {
                     name: None,
                     sequence: true,
+                    may_be_empty: false,
                 },
             )],
         );

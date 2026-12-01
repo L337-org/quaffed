@@ -386,6 +386,105 @@ impl Rewrite {
         &self.sites
     }
 
+    /// The template less what each code site in `empty` takes with it where its name captured
+    /// nothing, and for each site kept, its index here.  Sites that are items of one list side by
+    /// side go together, with the separator before the first, or where they start the list the
+    /// separator after the last, so that `g($a, $b, "c")` writes `g("c")` and `g(1, $a)` writes
+    /// `g(1)` ([`Site::before`], [`Site::after`]).  A site in a string or a comment is kept, and
+    /// writes nothing.  Where nothing is left but whitespace, the template has no code.  Where
+    /// every item of a node that goes when empty ([`Site::around`]) is gone, the node goes too,
+    /// unless `kept` says the file wrote it, empty, there: then only the sites go.
+    ///
+    /// # Panics
+    ///
+    /// If `empty` or `kept` is not one flag for each site, which is a defect in the caller.
+    #[must_use]
+    pub fn without(&self, empty: &[bool], kept: &[bool]) -> (Rewrite, Vec<usize>) {
+        assert_eq!(empty.len(), self.sites.len(), "one flag for each site");
+        assert_eq!(kept.len(), self.sites.len(), "one flag for each site");
+        let mut gone: Vec<(&Site, bool)> = self
+            .sites
+            .iter()
+            .zip(empty)
+            .zip(kept)
+            .filter(|((site, empty), _)| **empty && !site.in_literal)
+            .map(|((site, _), kept)| (site, *kept))
+            .collect();
+        gone.sort_by_key(|(site, _)| site.when_empty.start);
+        // Each run of items side by side, the next starting where the separator after the last
+        // ends, goes as one.
+        let mut cuts: Vec<Range<usize>> = Vec::new();
+        let mut at = 0;
+        while at < gone.len() {
+            let (first, kept) = gone[at];
+            let mut last = first;
+            while let Some((next, _)) = gone.get(at + 1)
+                && last.after == Some(next.when_empty.start)
+            {
+                last = next;
+                at += 1;
+            }
+            // Where the file wrote the node around them empty, it stays, and only the sites go.
+            let span = |site: &Site| {
+                if kept && site.around.is_some() {
+                    site.written.clone()
+                } else {
+                    site.when_empty.clone()
+                }
+            };
+            cuts.push(match (first.before, last.after) {
+                (Some(before), _) => before..span(last).end,
+                (None, Some(after)) => span(first).start..after,
+                // Every item gone: the node around them too, where it goes when empty.
+                (None, None) => match (&first.around, &last.around) {
+                    (Some(around), Some(same)) if around == same && !kept => around.clone(),
+                    _ => span(first).start..span(last).end,
+                },
+            });
+            at += 1;
+        }
+        let mut merged: Vec<Range<usize>> = Vec::new();
+        for cut in cuts {
+            match merged.last_mut() {
+                Some(last) if cut.start <= last.end => last.end = last.end.max(cut.end),
+                _ => merged.push(cut),
+            }
+        }
+        let moved = |offset: usize| {
+            offset
+                - merged
+                    .iter()
+                    .filter(|cut| cut.end <= offset)
+                    .map(|cut| cut.end - cut.start)
+                    .sum::<usize>()
+        };
+        let mut text = String::with_capacity(self.text.len());
+        let mut copied = 0;
+        for cut in &merged {
+            text.push_str(&self.text[copied..cut.start]);
+            copied = cut.end;
+        }
+        text.push_str(&self.text[copied..]);
+        let mut kept = Vec::new();
+        let mut sites = Vec::new();
+        for (index, site) in self.sites.iter().enumerate() {
+            if merged
+                .iter()
+                .any(|cut| cut.start <= site.written.start && site.written.end <= cut.end)
+            {
+                continue;
+            }
+            kept.push(index);
+            sites.push(Site {
+                written: moved(site.written.start)..moved(site.written.end),
+                when_empty: moved(site.when_empty.start)..moved(site.when_empty.end),
+                ..site.clone()
+            });
+        }
+        let has_code = self.has_code && !text.trim().is_empty();
+        (Rewrite::new(text, sites, has_code), kept)
+    }
+
     /// Whether the template has code, rather than being empty or only whitespace and comments.
     /// One with none deletes what matched, so the separator and the line around each match are
     /// the caller's to remove, where nothing in the template says what becomes of them.
@@ -405,6 +504,20 @@ pub struct Site {
     /// Whether it stands inside a string, an interpolated string's literal part, or a comment,
     /// where it interpolates, rather than in code.
     pub in_literal: bool,
+    /// The stretch of the template it takes with it where its name captured nothing, besides a
+    /// separator: itself, or the node around it that holds only it where the language leaves
+    /// that node out when empty, as Python does a class's empty brackets.
+    pub when_empty: Range<usize>,
+    /// In code where it is an item of a list, where the separator before it starts, the end of
+    /// the item before it, if there is one ([`Rewrite::without`]).
+    pub before: Option<usize>,
+    /// In code where it is an item of a list, where the separator after it ends, the start of
+    /// the item after it, if there is one.
+    pub after: Option<usize>,
+    /// The node around it that the language leaves out where every site in it writes nothing,
+    /// such as a class's brackets in Python, if there is one: taken instead where every item in
+    /// it is left out.
+    pub around: Option<Range<usize>>,
 }
 
 #[cfg(test)]
@@ -413,6 +526,47 @@ mod tests {
 
     // The defaults and `claims` are tested over a front end in the binary, which has languages
     // to answer the rest: `crates/quaffed/src/languages.rs`.
+
+    #[test]
+    fn a_rewrite_without_empty_sites_cuts_what_each_takes_and_keeps_the_rest() {
+        // `g($a, $b, "$c")`, the third item a string with a site in it.
+        let site = |at: Range<usize>, (before, after), name: &str, in_literal| Site {
+            written: at.clone(),
+            name: name.to_owned(),
+            in_literal,
+            when_empty: at,
+            before,
+            after,
+            around: None,
+        };
+        let rewrite = Rewrite::new(
+            "g($a, $b, \"$c\")".to_owned(),
+            vec![
+                site(2..4, (None, Some(6)), "a", false),
+                site(6..8, (Some(4), Some(10)), "b", false),
+                site(11..13, (None, None), "c", true),
+            ],
+            true,
+        );
+        // Side by side at the start, they go with the separator after the last.
+        let (both, kept) = rewrite.without(&[true, true, true], &[false; 3]);
+        assert_eq!(both.text(), "g(\"$c\")");
+        assert_eq!(kept, [2]);
+        assert_eq!(&both.text()[both.sites()[0].written.clone()], "$c");
+        let (first, kept) = rewrite.without(&[true, false, false], &[false; 3]);
+        assert_eq!(first.text(), "g($b, \"$c\")");
+        assert_eq!(kept, [1, 2]);
+        assert_eq!(&first.text()[first.sites()[0].written.clone()], "$b");
+        let (second, _) = rewrite.without(&[false, true, false], &[false; 3]);
+        assert_eq!(second.text(), "g($a, \"$c\")");
+        let (none, _) = Rewrite::new(
+            "$a".to_owned(),
+            vec![site(0..2, (None, None), "a", false)],
+            true,
+        )
+        .without(&[true], &[false]);
+        assert!(!none.has_code());
+    }
 
     #[test]
     fn a_compile_error_says_its_message_and_keeps_its_place_apart() {

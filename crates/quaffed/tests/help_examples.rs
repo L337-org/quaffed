@@ -42,6 +42,7 @@ const MUST_SHOW: &[(&str, &str)] = &[
     ("a line break", "$^"),
     ("a fenced operand", "\"\"\" "),
     ("a $name... hole", "...)"),
+    ("a hole that may be empty", "$~"),
     ("replace string", "replace string \""),
     ("replace of a pattern", "replace `"),
     ("delete", "delete `"),

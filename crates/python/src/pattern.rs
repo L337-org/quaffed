@@ -13,7 +13,7 @@
 use std::fmt::{self, Write as _};
 use std::ops::Range;
 
-use quaffed_syntax::{Arena, Builder, Costly, Hole, NodeId, Pattern};
+use quaffed_syntax::{Arena, Builder, Costly, Hole, NodeId, Pattern, hole_name_len};
 use ruff_python_parser::Mode;
 
 use crate::lists::lists;
@@ -38,6 +38,8 @@ pub enum PatternError {
     UnboundNamedSequence {
         /// Where in the pattern it is.
         offset: usize,
+        /// Whether it is `$~_...`, a sequence that may be empty, written `$~...`.
+        may_be_empty: bool,
     },
     /// Every part of the pattern is a hole, so there is no shape to match: `$x` alone would
     /// match every node in every file.
@@ -68,6 +70,16 @@ pub enum PatternError {
         /// Whether it starts the statements, rather than ending them.
         leading: bool,
     },
+    /// A hole for one node that may be empty starts or ends the pattern's statements, so every
+    /// match that takes a statement there is found again from the next statement without it.
+    EmptyAtEdge {
+        /// The hole, as written.
+        spelled: String,
+        /// Where in the pattern it is.
+        offset: usize,
+        /// Whether it starts the statements, rather than ending them.
+        leading: bool,
+    },
     /// Two sequence holes are consecutive items of one list - statements, arguments, elements,
     /// operands - so nothing in the pattern says how many items each takes.
     SequencesTogether {
@@ -75,8 +87,13 @@ pub enum PatternError {
         name: Option<String>,
         /// Where in the pattern the second sequence is.
         offset: usize,
-        /// Whether only items found by their keys stand between them, which divide nothing.
+        /// Whether items found by their keys stand between them, which divide nothing.
         across_key: bool,
+        /// Whether holes for one node that may be empty stand between them, which divide
+        /// nothing where they are empty.
+        across_empty: bool,
+        /// The second sequence, as written.
+        spelled: String,
     },
     /// A sequence hole stands where the grammar holds one node rather than a list, such as an
     /// assignment's value or an `assert`'s test.  It would take whatever optional syntax
@@ -114,6 +131,26 @@ pub enum PatternError {
         /// Where in the pattern it is.
         offset: usize,
     },
+    /// A `$` before a name with a letter outside ASCII in it, `$é` or `$aé`, where it is code.  A
+    /// hole's name is quaff's, so ASCII whatever the language ([`hole_name_len`]); Python would
+    /// read such a name as one identifier, so without this the pattern is only not Python.
+    NonAsciiName {
+        /// What was written, from `$` to the end of the identifier Python would read.
+        spelled: String,
+        /// Where in the pattern it is.
+        offset: usize,
+    },
+    /// A hole that may be empty stands where the code cannot leave it out without changing what
+    /// is around it, so it could never match nothing: `$t = $~v` without the hole is not Python,
+    /// and `$a + $~b` without it is no sum.
+    CannotBeLeftOut {
+        /// The hole, as written.
+        spelled: String,
+        /// The same hole without `~`.
+        plain: String,
+        /// Where in the pattern it is.
+        offset: usize,
+    },
     /// The pattern is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -124,9 +161,9 @@ impl fmt::Display for PatternError {
             PatternError::Invalid { message, .. } => {
                 write!(f, "the pattern is not Python: {message}")
             }
-            PatternError::UnboundNamedSequence { .. } => f.write_str(
-                "\"$_...\" is not a hole: a sequence that binds nothing is written \"$...\"",
-            ),
+            PatternError::UnboundNamedSequence { may_be_empty, .. } => {
+                unbound_named(f, *may_be_empty)
+            }
             PatternError::NoShape => f.write_str(
                 "the pattern is only holes, so it has no shape to match: write the code around \
                  them, as in \"handle_request($a, $b)\"",
@@ -166,9 +203,15 @@ impl fmt::Display for PatternError {
                      \"close_db()\" on lines of their own"
                 )
             }
+            PatternError::EmptyAtEdge {
+                spelled, leading, ..
+            } => at_edge(f, spelled, *leading),
             PatternError::SequencesTogether {
-                name, across_key, ..
-            } => together(f, name.as_deref().unwrap_or(""), *across_key),
+                spelled,
+                across_key,
+                across_empty,
+                ..
+            } => together(f, spelled, *across_key, *across_empty),
             PatternError::NotInAList { spelled, .. } => {
                 let single = match spelled.trim_end_matches("...") {
                     "$" => "$_",
@@ -203,17 +246,115 @@ impl fmt::Display for PatternError {
                  a sequence, which could bind the name in more than one way: give one of the two \
                  a name of its own"
             ),
+            PatternError::NonAsciiName { spelled, .. } => not_ascii(f, spelled),
+            PatternError::CannotBeLeftOut { spelled, plain, .. } => {
+                cannot_be_left_out(f, spelled, plain)
+            }
             PatternError::TooLong(err) => err.fmt(f),
         }
     }
 }
 
-/// The message of [`PatternError::SequencesTogether`] for the second sequence, `$name...`.
-fn together(f: &mut fmt::Formatter<'_>, name: &str, across_key: bool) -> fmt::Result {
-    if across_key {
+/// The message of [`PatternError::UnboundNamedSequence`], for `$~_...` where `may_be_empty`.
+fn unbound_named(f: &mut fmt::Formatter<'_>, may_be_empty: bool) -> fmt::Result {
+    f.write_str(if may_be_empty {
+        "\"$~_...\" is not a hole: a sequence that may be empty and binds nothing is written \
+         \"$~...\""
+    } else {
+        "\"$_...\" is not a hole: a sequence that binds nothing is written \"$...\""
+    })
+}
+
+/// The message of [`PatternError::EmptyAtEdge`] for `spelled`, which starts the statements where
+/// `leading`, and otherwise ends them.
+fn at_edge(f: &mut fmt::Formatter<'_>, spelled: &str, leading: bool) -> fmt::Result {
+    let role = if leading { "starts" } else { "ends" };
+    let plain = spelled.replacen("$~", "$", 1);
+    write!(
+        f,
+        "\"{spelled}\" {role} the pattern's statements and may be empty, so every match where it \
+         takes a statement would be found again without it, a statement along: write \"{plain}\", \
+         or leave the hole out"
+    )
+}
+
+/// The message of [`PatternError::CannotBeLeftOut`] for `spelled`, written `plain` without `~`.
+fn cannot_be_left_out(f: &mut fmt::Formatter<'_>, spelled: &str, plain: &str) -> fmt::Result {
+    write!(
+        f,
+        "\"{spelled}\" may be empty, but the code cannot leave out what stands there without \
+         changing what is around it, so it would never match nothing: write \"{plain}\", which \
+         matches something there, or put the hole where the code can do without it, such as \
+         among a call's arguments"
+    )
+}
+
+/// The message for `spelled`, a `$` before a name with a letter outside ASCII in it.
+pub(crate) fn not_ascii(f: &mut fmt::Formatter<'_>, spelled: &str) -> fmt::Result {
+    write!(
+        f,
+        "\"{spelled}\" is not a hole: a hole's name is ASCII letters, digits and \"_\", not \
+         starting with a digit, whatever language the code is in"
+    )
+}
+
+/// The length of what `text`, starting at a `$`, spells as a hole whose name has a letter outside
+/// ASCII in it, as Python would read the identifier after the `$` and any `~`: `$é`, `$aé`,
+/// `${é}`, `$~é`.  Zero if it spells no such thing.
+pub(crate) fn non_ascii_name(text: &str) -> usize {
+    let Some(rest) = text.strip_prefix('$') else {
+        return 0;
+    };
+    if let Some(after) = rest.strip_prefix('~') {
+        let length = non_ascii_name(&format!("${after}"));
+        return if length > 0 { length + 1 } else { 0 };
+    }
+    let braced = rest.starts_with('{');
+    let rest = if braced { &rest[1..] } else { rest };
+    let ascii = hole_name_len(rest);
+    let mut chars = rest[ascii..].char_indices();
+    let runs_on = |c: char| {
+        !c.is_ascii()
+            && if ascii == 0 {
+                unicode_ident::is_xid_start(c)
+            } else {
+                unicode_ident::is_xid_continue(c)
+            }
+    };
+    if !chars.next().is_some_and(|(_, c)| runs_on(c)) {
+        return 0;
+    }
+    let end = rest[ascii..]
+        .char_indices()
+        .find(|(_, c)| !unicode_ident::is_xid_continue(*c))
+        .map_or(rest.len(), |(i, _)| ascii + i);
+    let end = if braced && rest[end..].starts_with('}') {
+        end + 1
+    } else {
+        end
+    };
+    1 + usize::from(braced) + end
+}
+
+/// The message of [`PatternError::SequencesTogether`] for the second sequence, `spelled`.
+fn together(
+    f: &mut fmt::Formatter<'_>,
+    spelled: &str,
+    across_key: bool,
+    across_empty: bool,
+) -> fmt::Result {
+    if across_empty {
         write!(
             f,
-            "\"${name}...\" stands with another sequence in the same list, since what is between \
+            "\"{spelled}\" stands with another sequence in the same list wherever what is \
+             between them is empty, as a hole written with \"~\" may be, and then nothing says \
+             how many items each takes: put between them an item that is always there, or use \
+             one sequence"
+        )
+    } else if across_key {
+        write!(
+            f,
+            "\"{spelled}\" stands with another sequence in the same list, since what is between \
              them is found by its key wherever it stands, as a keyword argument with its name \
              written is, and so divides nothing: use one sequence, as in \"f($..., key=$v)\", \
              which finds the key in any place"
@@ -221,7 +362,7 @@ fn together(f: &mut fmt::Formatter<'_>, name: &str, across_key: bool) -> fmt::Re
     } else {
         write!(
             f,
-            "\"${name}...\" is the next item after another sequence in the same list, so nothing \
+            "\"{spelled}\" is the next item after another sequence in the same list, so nothing \
              says how many items each takes: use one sequence, or put an item between them"
         )
     }
@@ -233,14 +374,17 @@ impl PatternError {
     pub fn offset(&self) -> Option<usize> {
         match self {
             PatternError::Invalid { offset, .. }
-            | PatternError::UnboundNamedSequence { offset }
+            | PatternError::UnboundNamedSequence { offset, .. }
             | PatternError::MixedHole { offset, .. }
             | PatternError::UnboundedSequence { offset, .. }
+            | PatternError::EmptyAtEdge { offset, .. }
             | PatternError::SequencesTogether { offset, .. }
             | PatternError::NotInAList { offset, .. }
             | PatternError::ThirdPlace { offset, .. }
             | PatternError::InsideAName { offset, .. }
-            | PatternError::SharedWithKey { offset, .. } => Some(*offset),
+            | PatternError::SharedWithKey { offset, .. }
+            | PatternError::NonAsciiName { offset, .. }
+            | PatternError::CannotBeLeftOut { offset, .. } => Some(*offset),
             PatternError::NoShape
             | PatternError::Empty
             | PatternError::SeveralDecorators
@@ -278,6 +422,20 @@ pub(crate) struct Claim {
 /// If putting literal text back inside a string or comment moved a hole, which would mean the
 /// grammar let a string's content change the pattern's shape: a defect, not an input.
 pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
+    // A name outside ASCII is no hole, so it is left in the text and Python refuses the `$`
+    // before it: that is said as what it is.
+    compile(text).map_err(|err| match err {
+        PatternError::Invalid { offset, .. } if non_ascii_name(&text[offset..]) > 0 => {
+            PatternError::NonAsciiName {
+                spelled: text[offset..offset + non_ascii_name(&text[offset..])].to_owned(),
+                offset,
+            }
+        }
+        err => err,
+    })
+}
+
+fn compile(text: &str) -> Result<Pattern, PatternError> {
     let claims = claim(text);
     let placeholder = placeholder_stem(text);
     // First parse: every claim a placeholder, to learn which of them the grammar makes nodes.
@@ -337,13 +495,15 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
     // Read before a decorator is lifted out of what it decorates, while the holes' ranges are
     // still those of the text just parsed.
     let misplaced_sequence = sequence_out_of_place(text, mode, &second, &arena, &placed)?;
+    let leaving = leaving_out(text, mode, &second, &arena, &placed)?;
+    let mut vanishing = leaving.vanishing;
     let mut holes: Vec<(NodeId, Hole)> = placed
         .iter()
         .map(|(node, claim)| (*node, claim.hole.clone()))
         .collect();
     let mut placed = placed;
     let arena = if mode == Parsed::Decorators {
-        lift_decorator(&arena, &mut holes, &mut placed)?
+        lift_decorator(&arena, &mut holes, &mut placed, &mut vanishing)?
     } else {
         arena
     };
@@ -358,19 +518,17 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
         return Err(PatternError::NoShape);
     }
     let first = content[0];
-    let pattern = Pattern::new(arena, holes);
-    if let Some(node) = pattern.unbounded_sequence() {
-        let (_, claim) = placed
-            .iter()
-            .find(|(hole, _)| *hole == node)
-            .expect("an unbounded sequence is one of the pattern's holes");
-        return Err(PatternError::UnboundedSequence {
-            name: claim.hole.name.clone(),
-            offset: claim.written.start,
-            leading: node == first,
-        });
+    let items = flagged(&placed, &leaving.items);
+    let pattern = Pattern::new(arena, holes)
+        .with_items(items)
+        .with_vanishing(vanishing);
+    if let Some(err) = unbounded(text, &pattern, &placed, first) {
+        return Err(err);
     }
     if let Some(err) = misplaced_sequence {
+        return Err(err);
+    }
+    if let Some(err) = leaving.refused {
         return Err(err);
     }
     if let Some(node) = pattern.shared_with_key() {
@@ -387,6 +545,36 @@ pub fn compile_pattern(text: &str) -> Result<Pattern, PatternError> {
         Some(costly) => Err(too_costly(text, costly, &placed)),
         None => Ok(pattern),
     }
+}
+
+/// Why `pattern`, compiled from `text` with its holes `placed`, is refused for a hole at the
+/// start or end of its statements, the first of which is `first`, if it is
+/// ([`Pattern::unbounded_sequence`]).
+fn unbounded(
+    text: &str,
+    pattern: &Pattern,
+    placed: &[(NodeId, &Claim)],
+    first: NodeId,
+) -> Option<PatternError> {
+    let node = pattern.unbounded_sequence()?;
+    let (_, claim) = placed
+        .iter()
+        .find(|(hole, _)| *hole == node)
+        .expect("an unbounded sequence is one of the pattern's holes");
+    let (offset, leading) = (claim.written.start, node == first);
+    Some(if claim.hole.sequence {
+        PatternError::UnboundedSequence {
+            name: claim.hole.name.clone(),
+            offset,
+            leading,
+        }
+    } else {
+        PatternError::EmptyAtEdge {
+            spelled: text[claim.written.clone()].to_owned(),
+            offset,
+            leading,
+        }
+    })
 }
 
 /// The claims a parse needs starred, each with its star, the text parsed and what it parsed to;
@@ -492,6 +680,8 @@ fn too_costly(text: &str, costly: Costly, placed: &[(NodeId, &Claim)]) -> Patter
             name: claim.hole.name.clone(),
             offset,
             across_key: false,
+            across_empty: false,
+            spelled: text[claim.written.clone()].to_owned(),
         },
         Costly::ThirdPlace(_) => PatternError::ThirdPlace {
             spelled: text[claim.written.clone()].to_owned(),
@@ -511,11 +701,7 @@ fn sequence_out_of_place(
     arena: &Arena<'_>,
     placed: &[(NodeId, &Claim)],
 ) -> Result<Option<PatternError>, PatternError> {
-    let lists = match mode {
-        Parsed::Plain(mode) => lists(&parsed.text, mode),
-        Parsed::Decorators => lists(&format!("{}{DECORATED}", parsed.text), Mode::Module),
-    }
-    .map_err(|err| invalid(err, parsed))?;
+    let lists = lists_in(mode, parsed)?;
     let mut sequences: Vec<&(NodeId, &Claim)> = placed
         .iter()
         .filter(|(_, claim)| claim.hole.sequence)
@@ -546,8 +732,19 @@ fn sequence_out_of_place(
                     })
             })
         };
-        let before = list[..at].iter().rev().position(|item| !found_by_key(item));
-        let across_key = before.is_some_and(|skipped| skipped > 0);
+        // So may a hole for one node that may be empty, which divides nothing where it is.
+        let may_be_empty = |item: &Range<usize>| {
+            placed.iter().any(|(hole, claim)| {
+                claim.hole.may_be_empty && !claim.hole.sequence && arena.range(*hole) == *item
+            })
+        };
+        let before = list[..at]
+            .iter()
+            .rev()
+            .position(|item| !found_by_key(item) && !may_be_empty(item));
+        let skipped = before.map_or(&list[..0], |skipped| &list[at - skipped..at]);
+        let across_key = skipped.iter().any(&found_by_key);
+        let across_empty = skipped.iter().any(&may_be_empty);
         let before = before.map(|skipped| &list[at - 1 - skipped]);
         let after_sequence = before.is_some_and(|before| {
             placed
@@ -559,10 +756,170 @@ fn sequence_out_of_place(
                 name: claim.hole.name.clone(),
                 offset,
                 across_key,
+                across_empty,
+                spelled,
             }));
         }
     }
     Ok(None)
+}
+
+/// The nodes of the holes in `placed` that `flags` marks, one flag for each.
+fn flagged(placed: &[(NodeId, &Claim)], flags: &[bool]) -> Vec<NodeId> {
+    placed
+        .iter()
+        .zip(flags)
+        .filter_map(|((node, _), flag)| flag.then_some(*node))
+        .collect()
+}
+
+/// The lists in `parsed`, the pattern parsed in `mode`, as [`lists`] gives them.
+fn lists_in(mode: Parsed, parsed: &Substituted) -> Result<Vec<Vec<Range<usize>>>, PatternError> {
+    match mode {
+        Parsed::Plain(mode) => lists(&parsed.text, mode),
+        Parsed::Decorators => lists(&format!("{}{DECORATED}", parsed.text), Mode::Module),
+    }
+    .map_err(|err| invalid(err, parsed))
+}
+
+/// What the code is without some of a pattern's holes, as Python parses it: what a match
+/// that leaves out a hole that may be empty compares with.
+struct LeavingOut {
+    /// For each hole placed, whether it may be empty and is an item of a list, which takes a
+    /// separator with it where it is left out ([`Pattern::is_item`]).
+    items: Vec<bool>,
+    /// The nodes Python leaves out where every hole in them is left out, such as a class's
+    /// brackets with no bases, `class C():` being `class C:` ([`Pattern::vanishes`]).
+    vanishing: Vec<NodeId>,
+    /// The first hole that may be empty that the code cannot leave out without changing what
+    /// is around it, if any.
+    refused: Option<PatternError>,
+}
+
+/// Works out [`LeavingOut`] for `arena`, the pattern `text` parsed in `mode` from `parsed`, with
+/// its holes `placed`, by asking Python's parser: each hole that may be empty is cut from the
+/// text, with the separator before it where it is an item of a list, or failing one the
+/// separator after it, and the rest parsed.  The rest must be the same tree less the hole, or
+/// less the node around it that held only the hole, which then vanishes.  Otherwise the code
+/// cannot leave it out: `$t = $~v` leaves `$t =`, which is not Python, and `$a + $~b` leaves
+/// `$a`, which is no sum.  A node of several holes, all of which may be empty, is cut whole too,
+/// to learn whether it vanishes.
+fn leaving_out(
+    text: &str,
+    mode: Parsed,
+    parsed: &Substituted,
+    arena: &Arena<'_>,
+    placed: &[(NodeId, &Claim)],
+) -> Result<LeavingOut, PatternError> {
+    let lists = lists_in(mode, parsed)?;
+    let shape = |text: &str| -> Option<Vec<&'static str>> {
+        let arena = match mode {
+            Parsed::Plain(mode) => parse_as(text, mode).ok()?.into_owned(),
+            Parsed::Decorators => decorated(text).ok()?,
+        };
+        Some(arena.nodes().map(|node| arena.kind(node).name()).collect())
+    };
+    let without = |gone: NodeId| -> Vec<&'static str> {
+        let outer = arena.range(gone);
+        arena
+            .nodes()
+            .filter(|&node| {
+                let range = arena.range(node);
+                !(node >= gone && outer.start <= range.start && range.end <= outer.end)
+            })
+            .map(|node| arena.kind(node).name())
+            .collect()
+    };
+    let parent = |child: NodeId| {
+        arena
+            .nodes()
+            .find(|&node| arena.children(node).any(|c| c == child))
+    };
+    let cut = |range: Range<usize>| {
+        format!(
+            "{}{}",
+            &parsed.text[..range.start],
+            &parsed.text[range.end..]
+        )
+    };
+    let empty = |node: NodeId| {
+        placed
+            .iter()
+            .any(|(hole, claim)| *hole == node && claim.hole.may_be_empty)
+    };
+    let mut out = LeavingOut {
+        items: Vec::with_capacity(placed.len()),
+        vanishing: Vec::new(),
+        refused: None,
+    };
+    for (node, claim) in placed {
+        let range = arena.range(*node);
+        let place = lists.iter().find_map(|list| {
+            list.iter()
+                .position(|item| *item == range)
+                .map(|at| (list, at))
+        });
+        // An item whose separators differ, as a comparison's operators may, is no item: leaving
+        // it out with either would change the operator that joins what is left.
+        let place = place.filter(|&(list, at)| alike_separators(&parsed.text, list, at));
+        out.items.push(claim.hole.may_be_empty && place.is_some());
+        if !claim.hole.may_be_empty || out.refused.is_some() {
+            continue;
+        }
+        let span = match place {
+            Some((list, at)) if at > 0 => list[at - 1].end..range.end,
+            Some((list, at)) if at + 1 < list.len() => range.start..list[at + 1].start,
+            _ => range.clone(),
+        };
+        let left = shape(&cut(span));
+        let alone = parent(*node).filter(|&up| arena.children(up).count() == 1);
+        if left.as_ref() == Some(&without(*node)) {
+            continue;
+        }
+        if let Some(up) = alone
+            && left.as_ref() == Some(&without(up))
+        {
+            out.vanishing.push(up);
+            continue;
+        }
+        let spelled = text[claim.written.clone()].to_owned();
+        out.refused = Some(PatternError::CannotBeLeftOut {
+            plain: spelled.replacen("$~", "$", 1),
+            spelled,
+            offset: claim.written.start,
+        });
+    }
+    // A node of several holes, every one of which may be empty, cut whole.
+    for node in arena.nodes() {
+        let children: Vec<NodeId> = arena.children(node).collect();
+        if children.len() < 2 || !children.iter().all(|&child| empty(child)) {
+            continue;
+        }
+        let span = arena.range(children[0]).start..arena.range(children[children.len() - 1]).end;
+        if shape(&cut(span)).as_ref() == Some(&without(node)) {
+            out.vanishing.push(node);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the separators on either side of `list`'s item at `at`, in `text`, are the same, so
+/// that leaving the item out with either leaves the same code: always, where it has a neighbour
+/// on one side only.  Compared without layout or comments.
+pub(crate) fn alike_separators(text: &str, list: &[Range<usize>], at: usize) -> bool {
+    let bare = |range: Range<usize>| -> String {
+        text[range]
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or(""))
+            .flat_map(str::split_whitespace)
+            .collect()
+    };
+    match (at.checked_sub(1), list.get(at + 1)) {
+        (Some(before), Some(after)) => {
+            bare(list[before].end..list[at].start) == bare(list[at].end..after.start)
+        }
+        _ => true,
+    }
 }
 
 /// The decorator of `arena`, a pattern of one decorator parsed with a definition after it to
@@ -572,6 +929,7 @@ fn lift_decorator(
     arena: &Arena<'static>,
     holes: &mut [(NodeId, Hole)],
     placed: &mut [(NodeId, &Claim)],
+    vanishing: &mut Vec<NodeId>,
 ) -> Result<Arena<'static>, PatternError> {
     let definition = arena
         .children(arena.root())
@@ -597,6 +955,11 @@ fn lift_decorator(
     for (node, _) in placed.iter_mut() {
         *node = id(*node);
     }
+    // A node outside the decorator, which only the definition after it held, is no part of it.
+    *vanishing = vanishing
+        .iter()
+        .filter_map(|old| ids.iter().find(|(o, _)| o == old).map(|(_, new)| *new))
+        .collect();
     Ok(lifted.into_owned())
 }
 
@@ -609,9 +972,10 @@ fn holes_spelt_well(text: &str, claims: &[Claim], is_hole: &[bool]) -> Result<()
         .filter_map(|(claim, hole)| hole.then_some(claim))
         .collect();
     for (at, claim) in holes.iter().enumerate() {
-        if &text[claim.written.clone()] == "$_..." {
+        if matches!(&text[claim.written.clone()], "$_..." | "$~_...") {
             return Err(PatternError::UnboundNamedSequence {
                 offset: claim.written.start,
+                may_be_empty: claim.hole.may_be_empty,
             });
         }
         if let Some(name) = &claim.hole.name
@@ -638,10 +1002,16 @@ fn claim(text: &str) -> Vec<Claim> {
     while let Some(found) = text[at..].find('$') {
         let start = at + found;
         let mut end = start + 1;
+        // `~` after the sigil marks a hole that may be empty, only where a hole follows it.
+        let may_be_empty = text[end..].starts_with('~')
+            && (text[end + 1..].starts_with("...") || hole_name_len(&text[end + 1..]) > 0);
+        if may_be_empty {
+            end += 1;
+        }
         let name = if text[end..].starts_with("...") {
             None
         } else {
-            let length = identifier_len(&text[end..]);
+            let length = hole_name_len(&text[end..]);
             if length == 0 {
                 // Not the sigil followed by a name or `...` - a bare `$`, or `${` - so it is
                 // left for the parser, as written.
@@ -661,24 +1031,12 @@ fn claim(text: &str) -> Vec<Claim> {
             hole: Hole {
                 name: name.filter(|n| *n != "_").map(str::to_owned),
                 sequence,
+                may_be_empty,
             },
         });
         at = end;
     }
     claims
-}
-
-/// The length in bytes of the Python identifier `text` starts with, by the rules Ruff's lexer
-/// uses: `_` or `XID_Start`, then `XID_Continue`.
-pub(crate) fn identifier_len(text: &str) -> usize {
-    let mut chars = text.char_indices();
-    match chars.next() {
-        Some((_, c)) if c == '_' || unicode_ident::is_xid_start(c) => {}
-        _ => return 0,
-    }
-    chars
-        .find(|(_, c)| !unicode_ident::is_xid_continue(*c))
-        .map_or(text.len(), |(i, _)| i)
 }
 
 /// A stem for placeholders that the pattern does not already contain, so a placeholder can
@@ -956,29 +1314,67 @@ mod tests {
     }
 
     #[test]
-    fn names_follow_pythons_identifiers() {
+    fn names_are_ascii_whatever_python_allows() {
+        // A hole is quaff's, so its name is ASCII though Python's identifiers need not be.
         let claims = claim("$a1 $_x $é $9 $a² $e\u{301}");
         let names: Vec<_> = claims.iter().map(|c| c.hole.name.clone()).collect();
-        // A superscript digit is not XID_Continue; a combining accent is.
         assert_eq!(
             names,
             [
                 Some("a1".into()),
                 Some("_x".into()),
-                Some("é".into()),
                 Some("a".into()),
-                Some("e\u{301}".into())
+                Some("e".into())
             ]
         );
-        assert_eq!(identifier_len("abc def"), 3);
-        assert_eq!(identifier_len("abc"), 3);
-        assert_eq!(identifier_len("1"), 0);
+    }
+
+    #[test]
+    fn a_name_outside_ascii_in_code_is_refused_as_what_it_is() {
+        for (text, spelled, offset) in [
+            ("f($é)", "$é", 2),
+            ("f(x, $aé)", "$aé", 5),
+            ("f($e\u{301})", "$e\u{301}", 2),
+            ("f($~é)", "$~é", 2),
+            ("f($~aé)", "$~aé", 2),
+        ] {
+            let err = compile_pattern(text).unwrap_err();
+            assert_eq!(
+                err,
+                PatternError::NonAsciiName {
+                    spelled: spelled.into(),
+                    offset
+                },
+                "{text:?}"
+            );
+            assert_eq!(err.offset(), Some(offset));
+            assert!(
+                err.to_string()
+                    .ends_with("is not a hole: a hole's name is ASCII letters, digits and \"_\", not starting with a digit, whatever language the code is in"),
+                "{err}"
+            );
+        }
+        // In a string it is literal text, as any `$` there is.
+        assert_eq!(holes(&compiled("f(\"$é\")")), Vec::<String>::new());
+        // A `$` before what is no name at all is still only not Python.
+        assert!(matches!(
+            compile_pattern("f($9)"),
+            Err(PatternError::Invalid { .. })
+        ));
+        assert_eq!(non_ascii_name("$² x"), 0);
+        assert_eq!(non_ascii_name("${é}"), "${é}".len());
     }
 
     #[test]
     fn an_unbound_named_sequence_is_refused_pointing_to_the_one_spelling() {
         let err = compile_pattern("f(a, $_...)").unwrap_err();
-        assert_eq!(err, PatternError::UnboundNamedSequence { offset: 5 });
+        assert_eq!(
+            err,
+            PatternError::UnboundNamedSequence {
+                offset: 5,
+                may_be_empty: false
+            }
+        );
         assert_eq!(err.offset(), Some(5));
         assert_eq!(
             err.to_string(),

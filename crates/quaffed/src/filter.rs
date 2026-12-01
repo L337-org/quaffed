@@ -55,7 +55,7 @@ enum Tree {
 #[derive(Default)]
 pub struct Matched {
     anywhere: HashMap<usize, Vec<Range<usize>>>,
-    with_shared: HashMap<(usize, NodeId, Vec<NodeId>), bool>,
+    with_shared: HashMap<(usize, NodeId, Vec<Option<NodeId>>), bool>,
 }
 
 /// [`Matched`], for [`Filter::holds`] to fill as it is asked.
@@ -99,10 +99,18 @@ impl Filter {
     }
 
     /// Whether the match in the file at `place`, parsed into `arena`, whose tested names are
-    /// bound to `nodes` in the order of `names`, passes.  `found` is a [`Found`] store
+    /// bound to `nodes` in the order of `names`, passes: `None` for a name that may be empty that
+    /// matched nothing, whose value is empty and which matches no pattern, since every pattern
+    /// holds code.  `found` is a [`Found`] store
     /// for this file, so that each pattern is searched for in it once.
     #[must_use]
-    pub fn holds(&self, place: &Place, arena: &Arena<'_>, nodes: &[NodeId], found: &Found) -> bool {
+    pub fn holds(
+        &self,
+        place: &Place,
+        arena: &Arena<'_>,
+        nodes: &[Option<NodeId>],
+        found: &Found,
+    ) -> bool {
         holds(self, &self.tree, place, arena, nodes, found)
     }
 
@@ -192,7 +200,7 @@ fn holds(
     tree: &Tree,
     place: &Place,
     arena: &Arena<'_>,
-    nodes: &[NodeId],
+    nodes: &[Option<NodeId>],
     found: &Found,
 ) -> bool {
     let holds = |part| holds(filter, part, place, arena, nodes, found);
@@ -200,27 +208,30 @@ fn holds(
         Tree::And(parts) => parts.iter().all(holds),
         Tree::Not(part) => !holds(part),
         Tree::File(glob) => glob.is_match(place),
-        Tree::Value(index, matcher) => {
-            let node = nodes[*index];
-            matcher.is_match(arena.value(node).unwrap_or_else(|| arena.source(node)))
-        }
+        Tree::Value(index, matcher) => matcher.is_match(nodes[*index].map_or("", |node| {
+            arena.value(node).unwrap_or_else(|| arena.source(node))
+        })),
         Tree::Shape {
             name,
             shape,
             anywhere,
             shared,
         } => {
-            let node = nodes[*name];
+            // A name that matched nothing holds no code, so no pattern matches it.
+            let Some(node) = nodes[*name] else {
+                return false;
+            };
             let pattern = &filter.shapes[*shape].0;
             let mut found = found.borrow_mut();
             if !shared.is_empty() {
                 // What the shared names hold decides it, so it is worked out per binding.
-                let held: Vec<NodeId> = shared.iter().map(|&(_, index)| nodes[index]).collect();
+                let held: Vec<Option<NodeId>> =
+                    shared.iter().map(|&(_, index)| nodes[index]).collect();
                 return *found
                     .with_shared
                     .entry((*shape, node, held))
                     .or_insert_with(|| {
-                        let bound: Vec<(&str, NodeId)> = shared
+                        let bound: Vec<(&str, Option<NodeId>)> = shared
                             .iter()
                             .map(|(inner, index)| (inner.as_str(), nodes[*index]))
                             .collect();
@@ -300,7 +311,8 @@ mod tests {
             .parse("a = 'https://x'\nb = r\"http://x\"\nc = port\nd = \"\"\"a\npassword123\"\"\"\n")
             .unwrap();
         let holds = |filter: &Filter, nodes: &[NodeId]| {
-            filter.holds(&place(), &arena, nodes, &Found::default())
+            let nodes: Vec<Option<NodeId>> = nodes.iter().copied().map(Some).collect();
+            filter.holds(&place(), &arena, &nodes, &Found::default())
         };
         let mut https = Glob::literal("https");
         https.push(GlobPart::Star);
@@ -363,7 +375,7 @@ mod tests {
         let arena = PYTHON.parse("x = f(g(1), 2)\n").unwrap();
         let call = node(&arena, "f(g(1), 2)");
         let holds = |filter: &Filter, bound: NodeId| {
-            filter.holds(&place(), &arena, &[bound], &Found::default())
+            filter.holds(&place(), &arena, &[Some(bound)], &Found::default())
         };
         assert!(holds(&shape("v", "f($a, $b)", false), call));
         // `matches` is the whole node: g(1) is inside it, not it.
@@ -374,9 +386,25 @@ mod tests {
         let filter = shape("v", "g($a)", true);
         let found = Found::default();
         for _ in 0..3 {
-            assert!(filter.holds(&place(), &arena, &[call], &found));
+            assert!(filter.holds(&place(), &arena, &[Some(call)], &found));
         }
         let ranges = found.borrow().anywhere[&0].clone();
         assert_eq!((ranges.len(), ranges[0].clone()), (1, 6..10));
+    }
+
+    #[test]
+    fn a_name_that_matched_nothing_is_empty_text_and_matches_no_pattern() {
+        let arena = PYTHON.parse("x = 1\n").unwrap();
+        let empty = Filter::new(PYTHON, &test("v", Glob::literal(""), false), roots(), &[])
+            .ok()
+            .flatten()
+            .unwrap();
+        assert!(empty.holds(&place(), &arena, &[None], &Found::default()));
+        let some = Filter::new(PYTHON, &test("v", Glob::literal("1"), false), roots(), &[])
+            .ok()
+            .flatten()
+            .unwrap();
+        assert!(!some.holds(&place(), &arena, &[None], &Found::default()));
+        assert!(!shape("v", "f($a)", true).holds(&place(), &arena, &[None], &Found::default()));
     }
 }

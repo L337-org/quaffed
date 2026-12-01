@@ -821,7 +821,23 @@ impl<'t> Parser<'t> {
             TokenKind::Metavariable {
                 name,
                 sequence: false,
+                may_be_empty: false,
             } => Subject::Metavariable(name.clone()),
+            TokenKind::Metavariable {
+                name,
+                sequence: false,
+                may_be_empty: true,
+            } => {
+                return Err(Self::malformed(
+                    format!(
+                        "a condition names a hole as `${name}`, without `~`: the `~` says where \
+                         the pattern binds it that it may be empty, and the name is the same \
+                         wherever it is used"
+                    ),
+                    Some(first),
+                    0,
+                ));
+            }
             TokenKind::Word(word) if word == "FILE" => Subject::File,
             TokenKind::Word(word) if CONTEXTS_NOT_IN_THIS_BUILD.contains(&word.as_str()) => {
                 return Err(Self::unknown(
@@ -1575,6 +1591,9 @@ mod tests {
             ("fnd \"x\"", "unknown statement: `fnd`"),
             ("expect none `import pdb`", "standalone `expect`"),
             ("find \"a\" $x \"b\"", "textual capture"),
+            // A hole that may be empty between quoted pieces is textual capture too.
+            ("find \"a\" $~x \"b\"", "textual capture"),
+            ("find \"a\" $~... \"b\"", "textual capture"),
             ("replace `x` with `${x|content}` expect 1", "`${x|content}`"),
             ("find `f` as $x", "`as` clause"),
             ("find `f` reject `g`", "`reject` clause"),
@@ -1589,6 +1608,18 @@ mod tests {
             assert_eq!(err.kind, ErrorKind::Unknown, "{text}");
             assert!(err.message.contains(needle), "{text}: {}", err.message);
         }
+    }
+
+    #[test]
+    fn a_condition_names_a_hole_without_its_tilde() {
+        let err = error("find `f($~x)` where $~x matches \"1\"");
+        assert_eq!(err.kind, ErrorKind::Malformed);
+        assert!(
+            err.message
+                .starts_with("a condition names a hole as `$x`, without `~`"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]

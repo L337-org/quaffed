@@ -76,8 +76,11 @@ version-control metadata.  Hidden files are searched.
 
 A pattern is code in which $name matches any one node - an expression, a statement, an
 argument, a parameter, a name - and $name... one or more items in a row; $_ and $... are the
-same bound to no name.  A hole always matches something, and a name used twice must match the
-same code each time.  Comments, layout and redundant parentheses take no part.  An item whose
+same bound to no name.  A name is ASCII letters, digits and _.  These always match something;
+with ~ after the $, a hole may match nothing too, saying so in its spelling: $~name... and
+$~... zero or more items, $~name and $~_ zero or one node, each taking something where it can
+and the separator beside it where it takes nothing.  A name used twice must match the same
+code each time.  Comments, layout and redundant parentheses take no part.  An item whose
 place means nothing, such as a keyword argument with its name written, is found by its name
 wherever it stands, and the pattern's other items match the rest in order.  A pattern
 applies only to files in a language listed above, and one of those in scope that quaff cannot
@@ -133,6 +136,8 @@ Searching code, by its structure:
       every call of print with two arguments, in app.py from the project root
   $ quaff -o text -p 'print($args...)'
       both calls of print, whatever their arguments
+  $ quaff -p 'def $f($~params...): $...'
+      every definition, with parameters or none: greet, main and test_greet
   $ quaff -s TODO -p 'greet($who)' tests
       a textual and a structural search in one run, under tests/: the TODO and greet("you")
   $ quaff -j 1 TODO

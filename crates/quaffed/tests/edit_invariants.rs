@@ -138,6 +138,16 @@ const CASES: &[Case] = &[
     },
     Case {
         operation: "replace",
+        exercises: "a name that captured nothing, written with its separator",
+        find: "find `print($~a...)`",
+        edit: "replace `print($~a...)` with `print(0, $a...)`",
+        languages: &["Python"],
+        outcome: Outcome::Edits,
+        parsed_only: true,
+        deletes: false,
+    },
+    Case {
+        operation: "replace",
         exercises: "a match inside another's hole, rewritten first",
         find: "find `len($a)`",
         edit: "replace `len($a)` with `size($a)`",
@@ -160,9 +170,19 @@ const CASES: &[Case] = &[
         operation: "replace",
         exercises: "a comment no capture holds",
         find: "find `if __name__ == \"__main__\":\n    $body...`",
-        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `$body...`",
+        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `main()`",
         languages: &["Python"],
         outcome: Outcome::Refused("in no capture the rewrite writes back"),
+        parsed_only: true,
+        deletes: false,
+    },
+    Case {
+        operation: "replace",
+        exercises: "a block's opening comments written with its statements, at another depth",
+        find: "find `if __name__ == \"__main__\":\n    $body...`",
+        edit: "replace `if __name__ == \"__main__\":\n    $body...` with `$body...`",
+        languages: &["Python"],
+        outcome: Outcome::Edits,
         parsed_only: true,
         deletes: false,
     },
@@ -370,7 +390,8 @@ fn every_registered_operation_keeps_the_invariants_over_the_corpus() {
 /// line break and the indentation after it, so any other change, or any refusal, is a fault in
 /// what the rewrite derives.  Spacing within a line round the tokens a template writes is the
 /// template's, so `print (x)` may come back `print(x)`, `p=x` as `p = x`, and `f(a,b)` as
-/// `f(a, b)`.
+/// `f(a, b)`.  A hole that may be empty is written back without its `~`, as a rewrite names it,
+/// so that a name that captured nothing writes nothing and takes its separator with it.
 const IDENTITIES: &[&str] = &[
     "print($a)",
     "isinstance($x, $t)",
@@ -387,6 +408,12 @@ const IDENTITIES: &[&str] = &[
     // inside an argument list, beside a comma outside the match.
     "$x[$i]",
     "$a + $b",
+    // Holes that may be empty: none or some, and a `/` or a bare `*` at a sequence's edge.  Not a
+    // block template, such as a class with `$~bases...`: one writes a body on lines of its own in
+    // its own indentation, so it is no identity over `class A: ...` or a body indented by three
+    // spaces, or by spaces in a file whose first block is indented by tabs.
+    "$f($~args...)",
+    "lambda $~params...: $body",
 ];
 
 /// Renames there and back: a pattern, the name in it renamed, the new name, and the pattern
@@ -582,9 +609,10 @@ fn fidelity(files: &Files, python: &Path) -> Vec<String> {
             ));
             continue;
         }
+        let template = pattern.replace("$~", "$");
         let (run, after, project) = applied(
             files,
-            &format!("replace `{pattern}` with `{pattern}` expect any"),
+            &format!("replace `{pattern}` with `{template}` expect any"),
         );
         if run.code != Some(0) {
             failures.push(format!(

@@ -79,6 +79,9 @@ Which parts of each construct may go unspelt is a fact the front end supplies (1
 - *Settled:* keyword arguments are found by their names in any order; a dict's entries keep their
   order, since Python keeps it; an item found by its name divides nothing, so two sequences with
   only such items between them stand together.
+- *Settled:* what divides a list's items into runs without being one, such as Python's `/` among
+  parameters, is taken by a sequence at its edge as well as between its items, so a sequence that
+  does not spell it still reaches the items beyond it.
 
 ## Reach
 
@@ -118,8 +121,9 @@ named nothing.  Exit 2: a count the script asserted does not hold.
   consequence, and is reported when used.
 - The command set only grows; what this build lacks is refused, never parsed and ignored.
 - Nothing inside an operand is escaped; markers sit outside the delimiters.
-- The script language is the same for every target language; only a backticked pattern is in the
-  target's syntax.
+- **The script language is the same for every target language.**  Only the code in a backticked
+  pattern or rewrite is in the target's syntax; the holes in it are quaff's, spelt the same
+  whatever the target language, their names included.
 - The command line is a shorthand for the language, not a second language.
 - Degrade in capability, never in honesty; never fall back silently from structure to text.
 - The same command gives the same answer on every machine.
