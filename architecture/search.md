@@ -317,9 +317,12 @@ where it lives:
   (`src/rewrite/layout.rs`), and a bracket no node owns is put back round the same children
   (`Job::rebracketed`).  A trailing comma carried is one the arena keeps no token for
   (`ignored_by_matcher`), so the matcher and the edit agree on it.
-- **What the user did not write is derived, never guessed**: indentation from the file's indent
-  unit, else the rewrite's, and with neither the edit is refused; line breaks as the file's own
-  line ending.
+- **What the user did not write is derived, never guessed**: indentation from the indent unit where
+  the match stands (`local_unit`) - its own block's step, else the step of the block it stands
+  in, else the file's first block's - else the rewrite's, and with none the edit is refused; line
+  breaks as the file's own line ending.  The unit is read where the match is because Python lets
+  each block indent its own way, and a template written back unchanged must change nothing
+  (principle 2).
 - **Statements that share a line are given lines of their own where they need them**
   (`src/rewrite/lines.rs`), and `Placed` is the backstop: a statement left in another block than
   the match's refuses the edit.  Every match's layout is decided before any is written.

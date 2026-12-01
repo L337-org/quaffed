@@ -409,9 +409,8 @@ const IDENTITIES: &[&str] = &[
     "$x[$i]",
     "$a + $b",
     // Holes that may be empty: none or some, and a `/` or a bare `*` at a sequence's edge.  Not a
-    // block template, such as a class with `$~bases...`: one writes a body on lines of its own in
-    // its own indentation, so it is no identity over `class A: ...` or a body indented by three
-    // spaces, or by spaces in a file whose first block is indented by tabs.
+    // block template, such as a class with `$~bases...`: one writes a body on lines of its own, so
+    // it is no identity over a body on its header's line, `class A: ...`.
     "$f($~args...)",
     "lambda $~params...: $body",
 ];

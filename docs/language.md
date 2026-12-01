@@ -1166,12 +1166,16 @@ layout stands instead.
   A comment in what the sequence left out is in no capture, and refuses the edit as any such
   comment does.
 - **Indentation is derived, never written.**  A template's later lines take the indentation of the
-  block the match is in, in the file's own indent unit; captured statements moved to another
-  depth are shifted with them, except the lines of a multi-line string, which are part of its
-  value.  A captured value that continues a line, inside a bracket or after a backslash, keeps
-  its lines as written, since their indentation says nothing of depth: a call's arguments one to
-  a line keep theirs when the call is rewritten round them.  So unwrapping a block is a replace,
-  here over `src/store.py` above:
+  block the match is in, each level of the template's own a level as the file indents there: as
+  the match's own block is indented, or failing one the block it stands in, or failing both the
+  file's first indented block.  So a block indented by three spaces, or by spaces in a file whose
+  first block uses tabs, keeps its indentation, and a block the rewrite adds round a match
+  follows the block around it.  Captured statements moved to another depth are shifted with
+  them, except the lines of a multi-line string, which are part of its value.  A captured value
+  that continues a line, inside a bracket or after a backslash, keeps its lines as written,
+  since their indentation says nothing of depth: a call's arguments one to a line keep theirs
+  when the call is rewritten round them.  So unwrapping a block is a replace, here over
+  `src/store.py` above:
 
   <!-- check: with src/store.py; then src/store.py -->
   ```
@@ -1629,6 +1633,10 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   captures everything between its first node and its last, and the whole of any bracket that
   only wraps one of them, except an item found by its name and what separated it from the item
   before.
+- **A template's levels all take one step, read where the match stands**: the match's own block's
+  where it holds one.  So a block the template wraps round a definition takes the step of the
+  definition's body, not of the block the definition stands in: wrapping a method whose body is
+  indented by two spaces in `if c:` indents the `if`'s body by two as well.
 - **A trailing comma and a semicolon between statements are layout**, so `f($a, $b)` matches a
   call a formatter has split over lines and ended with a comma.
 - **Implicitly concatenated plain strings are joined, but f-strings are not**: `"abc"` matches
