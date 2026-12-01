@@ -64,6 +64,15 @@ Decisions:
   sequence takes at its edge (`syntax.md`), since Ruff's tree holds the parameters on each side
   of one as a field of its own and a pattern that does not spell it should still reach them.  A
   `*` before a name is that parameter's, inside its range.
+- **What a hole that may be empty leaves out is asked of Python's parser** (`leaving_out` in
+  `src/pattern.rs`): the hole is cut from the pattern, with the separator beside it where it is
+  an item of a list, and the rest parsed.  The same tree less the hole makes it an item
+  (`Pattern::is_item`) or a plain hole; the same tree less the node around it that held only
+  holes marks that node as vanishing (`Pattern::vanishes`), as a class's brackets do, since
+  `class C():` is `class C:`; anything else refuses it (`PatternError::CannotBeLeftOut`).  No
+  kind is named for it.  A rewrite's code site records the same (`taken_when_empty` in
+  `src/rewrite.rs`), so that one whose name captured nothing takes its separator, or the
+  brackets round it, with it (`Rewrite::without`).
 - **Which places are lists is Python's** (`lists` in `src/lists.rs` names them).  A list follows
   the tree's shape, which is CPython's: a comparison's operands are a list, a sum's are not.  Not
   flattening a nested chain, because that would change what every pattern over it matches.

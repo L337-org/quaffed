@@ -582,10 +582,16 @@ statement for each, or the definition they decorate after them.
 | `$_` | any one node, bound to nothing |
 | `$name...` | one or more consecutive items of one list - arguments, elements, parameters, statements - bound to `name` |
 | `$...` | one or more consecutive items of one list, bound to nothing |
+| `$~name...` | zero or more consecutive items of one list, bound to `name` |
+| `$~...` | zero or more consecutive items of one list, bound to nothing |
+| `$~name` | zero or one node, bound to `name` |
+| `$~_` | zero or one node, bound to nothing |
 
-**A hole always matches something, never nothing.**  **A hole's name is ASCII letters, digits
-and `_`, not starting with a digit**, whatever language the code is in, as a name is everywhere
-in a script: a hole is quaff's, not the language's.  `$é` is refused, exit 3, where it would be
+**A hole without `~` always matches something, never nothing**, so a pattern that seems to work
+while capturing nothing cannot hide a mistake.  One that may match nothing says so in its
+spelling: [Holes that may be empty](#holes-that-may-be-empty).  **A hole's name is ASCII
+letters, digits and `_`, not starting with a digit**, whatever language the code is in, as a name
+is everywhere in a script: a hole is quaff's, not the language's.  `$é` is refused, exit 3, where it would be
 code, and is literal text inside a pattern's string or comment, as any `$` there is.
 
 **One hole among a list's items is one item.**  `f($x)` does not match `f(1, 2)`, `def $f($p)`
@@ -691,6 +697,47 @@ from inside a function keeps its indentation, which Python refuses at the start 
 does quaff:
 `-p '    f($x)'` is refused with `Unexpected indentation`.  Take the indentation off; a pattern
 matches the same code at any depth.
+
+### Holes that may be empty
+
+**A `~` after the `$` makes a hole that may match nothing**, so one pattern answers a question
+whether there are some or none: `$f($~args...)` is every call, with arguments or without, where
+`$f($args...)` misses `done()`.
+
+```
+$ quaff -p '$f($~args...)' play/more.py
+play/more.py:1:1-4:1: call(  # the first argument first, second, )
+play/more.py:5:1-5:14: greet("$name")
+play/more.py:6:10-6:17: range(3)
+play/more.py:9:5-9:10: done()
+```
+
+- **Where it matches nothing, the separator beside it goes too**: `f(1, $~a...)` matches `f(1)`
+  as well as `f(1, 2)`.  So does what the language leaves out when it holds nothing: in Python,
+  `class $c($~bases...): $...` matches `class C:`, which Python reads as `class C():`.
+- **It takes something where it can, left to right, and nothing only where it must.**  It binds
+  what the same hole without `~` would wherever that matches, so adding a `~` adds matches and
+  never changes what an existing match captures: `f($~x, $~y)` over `f(1)` binds `$x` to `1` and
+  `$y` to nothing.
+- **A name that matched nothing is written back as nothing**, taking its separator in the
+  rewrite with it ([Replacing code](#replacing-code)).  A rewrite and a `where` write the name
+  `$name`, without `~`: the `~` belongs where the pattern binds it.  To a `where`, a name that
+  matched nothing is empty text, and matches no pattern.
+- **It stands only where the code can do without it**, or it would never match nothing: `$t =
+  $~v` would leave `$t =`, which is not Python, and is refused, exit 3, as is `$a + $~b`, whose
+  rest is no sum.
+
+  ```
+  $ quaff -p '$t = $~v' play
+  quaff: -p, at character 6: "$~v" may be empty, but the code cannot leave out what stands there without changing what is around it, so it would never match nothing: write "$v", which matches something there, or put the hole where the code can do without it, such as among a call's arguments
+  [exit 3]
+  ```
+
+- **A `~` hole at the start or end of a run of statements is refused**, exit 3: every match that
+  took a statement there would be found again from the next statement without it.  **Nor may two
+  sequences have only `~` holes between them**, which divide nothing where they are empty.
+- **In quoted text, `$~name` is textual capture, which is not in this build**, exit 5, as `$name`
+  between quoted pieces is.
 
 ### Items found by their name
 
@@ -1023,6 +1070,11 @@ layout stands instead.
 
 - **A name the pattern does not bind is an error**, exit 3, before any file is read: `$_`, `$...`,
   a typo, or a name the pattern spells as a sequence written as one node, or the other way round.
+  A name the pattern binds with `~` is written without it, `$name`; `$~name` is an error.
+- **A name that matched nothing writes nothing**, and in code takes with it the separator beside
+  it, items side by side going together: ``replace `f($~a...)` with `g(0, $a...)` expect 1``
+  writes `g(0)` over `f()`.  Where that leaves something the language writes no differently
+  without, it goes too: a class's empty brackets in Python.
 - **In a string, an f-string's or t-string's literal part, or a comment**, `$name` and `${name}`
   write the captured source text, quotes and all, as text: in a string, whatever it would
   otherwise read as its end or as code - a quote, a backslash, a line break in a one-line string,
@@ -1577,7 +1629,13 @@ Edge cases and decisions that are easy to trip over, with the reason for each.
   attribute or a parameter.
 - **`""" """` is a single space**: a fence trims its padding only from content of two characters
   or more, so a lone space survives.
-- **A hole always matches at least one thing**, so `f($a...)` does not match `f()`.
+- **A hole without `~` always matches at least one thing**, so `f($a...)` does not match `f()`,
+  and `f($~a...)` does.
+- **A `~` sequence between statements takes statements where it can**, as the same sequence
+  without `~` would: over `w()`, `x()`, `w()`, `y()`, `x()`, the pattern `w()`, `$~mid...`,
+  `x()` matches from the first `w()` to the second `x()`, `$~mid...` taking `x()`, `w()`, `y()`,
+  rather than stopping empty at the first `x()`.  It is empty only where nothing it could take
+  leaves a match.
 - **A method call is a different shape from a plain call**: `handle_request($a, $b)` does not
   match `client.handle_request(a, b)`.
 - **A run of statements never crosses into another block.**

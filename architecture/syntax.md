@@ -86,6 +86,17 @@ details; its module comment is the place to start, then `List`, `Matcher`, `Code
   kept by an `Owner`, since two pattern nodes can see one code node differently.  A capture
   whose range spans found items says so in `Captured::left_out`, and a rewrite writes the range
   less those.
+- **What may be left out** (`skips`): a hole that may be empty (`Hole::may_be_empty`), by itself,
+  or where it is an item of a list (`Pattern::is_item`) with the separator before or after it,
+  and a node that vanishes where every hole in it is empty (`Pattern::vanishes`).  Which holes
+  are items and which nodes vanish is the language's, so its compiler marks them; the engine
+  only reads the tokens between items as the separator.  `Matcher::step` and
+  `Matcher::ways_step` try what is there first and leave a node out only after, so a `~` hole
+  takes something where it can.  What may be left out is no fixed code: a run of fixed code
+  ends before it, and a sequence before it is never settled by the code after it, in `List` and
+  in `Cost::settled` alike.  An empty binding is equal only to another, judged without reading
+  what the other holds (`Matcher::equal`), or a name used again would cost a comparison as long
+  as its code at every stop.
 - **The cost check does not count the ways of meeting a repeated key**, because code that repeats
   none has one way, and code that does is code a language such as Python refuses to run.  Its
   cost is the user's to see, in `docs/language.md`.
@@ -99,7 +110,9 @@ The compiler enforces three limits, and `find` panics on a pattern that breaks a
 in its compiler:
 
 - **A sequence hole may not start or end a run of statements** (`Pattern::unbounded_sequence`):
-  nothing would bound it, so an edit would replace the rest of its block.
+  nothing would bound it, so an edit would replace the rest of its block.  Nor may a hole that
+  may be empty, which is bounded but would have every match that takes a statement found again
+  without it.
 - **Matching must stay at most quadratic in the code's length** (`Pattern::costly`, counted by
   `Cost`): a pattern is refused where a state of the search depends on more than two places the
   search can go more than one way.  Unbounded choices would make this pattern matching with
@@ -108,7 +121,8 @@ in its compiler:
   - Two sequences standing together in a run of statements are refused too (`Costly::Together`),
     since nothing settles how the statements divide between them.  A language's compiler refuses
     them in every other list as well, where it knows which places are lists; the engine does
-    not.  Two sequences with only found items between them stand together.
+    not.  Two sequences with only found items, or holes for one node that may be empty, between
+    them stand together.
 - **A found item holding a sequence shares no name with an item before it** in its list
   (`Pattern::shared_with_key`), or the search could miss a match.
 

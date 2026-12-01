@@ -16,18 +16,26 @@ longer run of it instead.  The fencing rules are the `src/lexer.rs` module comme
 ASCII letters, digits and `_`, not starting with a digit, as a name is everywhere in a script,
 whatever language the pattern is in (`quaffed_syntax::hole_name_len`, which every adapter claims
 names with).  `$name` binds one node, `$_` is one node bound to nothing, `$name...` a
-sequence of one or more nodes, and `$...` such a sequence bound to nothing.  A hole never matches
-nothing.  Whether a `$name` is a hole is the target language's grammar's to decide: in code it is
+sequence of one or more nodes, and `$...` such a sequence bound to nothing.  None of these ever
+matches nothing.  With `~` after the `$` - `$~name`, `$~_`, `$~name...`, `$~...` - a hole may
+also match nothing (`Hole::may_be_empty`), so that the spelling shows it (principle 10): zero or
+one node, or zero or more.  It takes something where it can, left to right, and nothing only
+where it must, so a `~` added to a working pattern adds matches and changes no capture.  A
+rewrite and a `where` name it `$name`, without `~`, which is refused there; between quoted text
+pieces it is textual capture, refused with exit 5 as `$name` there is.  Whether a `$name` is a hole is the target language's grammar's to decide: in code it is
 a hole, in a string literal or a comment it is text.  Where they are holes, these are refused:
 
-- `$_...`, since `$...` already spells it;
+- `$_...`, since `$...` already spells it, and `$~_...`, since `$~...` does;
 - one name used both for one node and for a sequence;
-- a sequence hole at the start or end of a run of statements, which nothing would bound;
+- a sequence hole at the start or end of a run of statements, which nothing would bound, and a
+  hole that may be empty there, whose every match would be found again without it;
+- a hole that may be empty where the code cannot do without it, such as `$t = $~v`, since it
+  would never match nothing;
 - a sequence hole anywhere but as items of a list, as the language's grammar decides, since in a
   place that holds one node it would take whatever follows it there too;
 - two sequence holes together in one list, since nothing says how many items each takes; only
-  items found by their names may stand between them and still count as together, since those
-  divide nothing;
+  items found by their names, and holes for one node that may be empty, may stand between them
+  and still count as together, since those divide nothing;
 - a name used both in an item found by its name that holds a sequence and in an item before it;
 - a pattern whose search could grow faster than the square of a block's or list's length
   (`syntax.md` says which);

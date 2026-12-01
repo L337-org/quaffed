@@ -1,0 +1,14 @@
+---
+source: crates/quaffed/tests/end_to_end.rs
+info:
+  program: quaff
+  args:
+    - "-e"
+    - "replace `f($~a...)` with `g($~a...)` expect 1"
+---
+success: false
+exit_code: 3
+----- stdout -----
+
+----- stderr -----
+quaff: -e expression 1, at character 29: "$~a..." is written "$a..." in a rewrite: the "~" says where the pattern binds a name that it may be empty, and the rewrite writes nothing for a name that captured nothing
