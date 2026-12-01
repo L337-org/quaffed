@@ -3137,9 +3137,9 @@ fn marker_stem(template: &str, text: &str) -> String {
 
 /// `marked` with each line after the first indented for a match whose line is indented by
 /// `base`, the line's own indentation kept relative to it in `unit`, the indent unit where the
-/// match stands ([`local_unit`]), and each
-/// line break spelled `ending`, the file's own.  A line that starts inside one of the template's
-/// multi-line strings is part of its value and left alone, and so is the line break before it.
+/// match stands ([`local_unit`]), and each line break spelled `ending`, the file's own.  A line
+/// that starts inside one of the template's multi-line strings is part of its value and left
+/// alone, and so is the line break before it.
 fn indent_template(
     language: &dyn FrontEnd,
     marked: &str,
@@ -3289,14 +3289,15 @@ fn back_over_layout(
     }
 }
 
-/// The indent unit where `range`, a match, stands in `text`, lexed as `lexed`: what a level of
-/// the template's indentation becomes there.  Python lets each block indent its own way, so the
-/// unit is read where the match is rather than from the file's first block: the step from the
-/// match's first line to the first deeper line of its own, where it holds a block; failing that,
-/// the step from the header of the block it stands in to it; failing both, the file's unit.  So
-/// a block the file indents by three spaces, or by spaces in a file whose first block is indented
-/// by tabs, is written back as the file has it, and a block the template adds follows the one it
-/// stands in.
+/// The indent unit where `range`, a match, stands in `text`, lexed as `lexed`: what every level
+/// of the template's indentation becomes there.  Python lets each block indent its own way, so
+/// the unit is read where the match is rather than from the file's first block: the step from
+/// the match's first line to the first deeper line of its own, where it holds a block; failing
+/// that, the step from the header of the block it stands in to it; failing both, the file's
+/// unit.  So a block the file indents by three spaces, or by spaces in a file whose first block
+/// is indented by tabs, is written back as the file has it.  One unit serves every level, so a
+/// block the template wraps round a match that holds a block of its own takes that block's step,
+/// not the step of the block around the match.
 fn local_unit(text: &str, lexed: &Lexed, range: &Range<usize>) -> Option<String> {
     let line_of = |at: usize| line_indent(text, at);
     // Depth is the logical line's: a header continued over lines indents from its first.
@@ -3307,10 +3308,12 @@ fn local_unit(text: &str, lexed: &Lexed, range: &Range<usize>) -> Option<String>
         || line_of(range.start),
         |at| line_of(lexed.logical_starts[at]),
     );
-    let own = lexed
+    let inside = lexed
         .logical_starts
+        .partition_point(|&at| at <= range.start);
+    let own = lexed.logical_starts[inside..]
         .iter()
-        .filter(|&&at| range.start < at && at < range.end)
+        .take_while(|&&at| at < range.end)
         .map(|&at| line_of(at))
         .find(|indent| indent.len() > base.len() && indent.starts_with(&base))
         .map(|indent| indent[base.len()..].to_owned());
@@ -4843,10 +4846,40 @@ mod tests {
             ),
             odd
         );
-        // A block the rewrite adds follows the block it stands in.
+        // A block the rewrite adds round a match that holds none follows the block it stands in.
         assert_eq!(
             ok("x = 1", "if c:\n    x = 1", "class C:\n   x = 1\n"),
             "class C:\n   if c:\n      x = 1\n"
+        );
+        // Round a match that holds a block of its own, it takes that block's step.
+        assert_eq!(
+            ok(
+                "def $f($~p...):\n    $body...",
+                "if c:\n    def $f($p...):\n        $body...",
+                "class C:\n    def f(self):\n      return 1\n"
+            ),
+            "class C:\n    if c:\n      def f(self):\n        return 1\n"
+        );
+        // The same where statements sharing a line are given lines of their own, and where the
+        // template's block on its header's line is laid out round what it writes, in a file whose
+        // first block is indented by tabs.
+        let tabs_first = "def t():\n\tpass\n\n\nclass C:\n   def f(self):\n";
+        assert_eq!(
+            ok(
+                "a()",
+                "if q:\n    a()",
+                &format!("{tabs_first}      if y: a(); b()\n")
+            ),
+            format!("{tabs_first}      if y:\n         if q:\n            a()\n         b()\n")
+        );
+        let body = format!("{tabs_first}      x = 1\n      y = 2\n");
+        assert_eq!(
+            ok(
+                "def $f(self):\n    $body...",
+                "def $f(self): $body...",
+                &body
+            ),
+            body
         );
     }
 
