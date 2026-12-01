@@ -855,8 +855,8 @@ impl Pattern {
     /// it is matched in, and why.
     ///
     /// The matcher remembers each state of a list's search - a part of the pattern, a place in
-    /// the code, and what the names the rest reads hold - and works each out once ([`List`]), so
-    /// its work is the number of states it makes.  This counts them as it makes them ([`Cost`]).
+    /// the code, and what the names the rest reads hold - and works each out once (`List`), so
+    /// its work is the number of states it makes.  This counts them as it makes them (`Cost`).
     /// Each state depends on some of the places where a search can go more than one way: a
     /// sequence's stop, and where a run of statements starts.  It takes as many forms as the
     /// code's length to the power of how many, and a pattern is costly where some state
@@ -885,6 +885,11 @@ impl Pattern {
     /// defect in its compiler.  Two sequences standing together in a run of statements are
     /// refused too: matching them costs nothing more, but nothing settles how the statements
     /// divide between them.
+    ///
+    /// The count takes each name as bound where it is first written, which is where a search
+    /// binds it except where the name is shared with an item found by its key, matched first.
+    /// [`Pattern::shared_with_key`] names such a pattern, every compiler refuses it before
+    /// asking this, and for one this answer does not hold: its search can grow with the cube.
     #[must_use]
     pub fn costly(&self) -> Option<Costly> {
         self.costly_with(&[])
@@ -959,7 +964,8 @@ fn compared(pattern: &Pattern, hole: NodeId) -> bool {
     else {
         return false;
     };
-    // Holes come in pre-order, so the first with a name is where it is bound.
+    // Holes come in pre-order, so the first with a name is where it is bound, in any pattern
+    // a compiler accepts ([`Pattern::costly`]).
     pattern
         .holes()
         .find(|(_, spelled)| spelled.name.as_deref() == Some(name))
@@ -1070,7 +1076,8 @@ fn exported<'p>(pattern: &'p Pattern, node: NodeId, tested: &[&str]) -> Vec<(&'p
     if pattern.hole(node).is_some() || !pattern.binds_more_than_one_way(node) {
         return Vec::new();
     }
-    // Holes come in pre-order, so the first seen of each name is where it is first bound.
+    // Holes come in pre-order, so the first seen of each name is where it is first bound, in
+    // any pattern a compiler accepts ([`Pattern::costly`]).
     let mut first: BTreeMap<&str, NodeId> = BTreeMap::new();
     for (hole, spelled) in pattern.holes() {
         if let Some(name) = &spelled.name {
@@ -1130,7 +1137,8 @@ impl<'p> Cost<'p> {
     fn new(pattern: &'p Pattern, tested: &'p [&'p str], run: bool) -> Cost<'p> {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
         let mut first = BTreeMap::new();
-        // Holes come in pre-order, which is the order a search binds them in.
+        // Holes come in pre-order, which is the order a search binds them in, in any pattern a
+        // compiler accepts ([`Pattern::costly`]).
         for (hole, spelled) in pattern.holes() {
             if let Some(name) = spelled.name.as_deref() {
                 *counts.entry(name).or_default() += 1;
@@ -2071,7 +2079,8 @@ impl<'p, 't> Matcher<'p, 't> {
         let outer = self.shape.range(wanted);
         let mut firsts = Vec::new();
         let mut seen = Vec::new();
-        // Holes come in pre-order, so each name's first is the first met.
+        // Holes come in pre-order, so each name's first is the first met, in any pattern a
+        // compiler accepts ([`Pattern::costly`]).
         for (hole_node, hole) in self.pattern.holes() {
             let Some(slot) = self.slot(hole) else {
                 continue;
@@ -6123,8 +6132,8 @@ mod trees {
             ..ProptestConfig::default()
         })]
 
-        /// No pattern the cost check accepts makes the matcher's work grow faster than the
-        /// square of the code it searches, measured as the corpus is
+        /// No pattern a compiler accepts makes the matcher's work grow faster than the square
+        /// of the code it searches, measured as the corpus is
         /// ([`the_cost_check_gives_the_corpus_its_recorded_verdicts`]) but over patterns
         /// generated anew from each seed, deeper than the corpus's, so that a shape the corpus
         /// never holds is still met in time.
@@ -6138,7 +6147,12 @@ mod trees {
             prop_assume!(!run || items.split_whitespace().any(|word| !word.starts_with('$')));
             let text = if run { items } else { format!("(D {items})") };
             let compiled = super::trees::pattern(&text);
+            // Every compiler refuses these before it asks the cost, so no search ever meets
+            // one.  A name shared with an item found by its key is bound where the found item
+            // is matched, not where it is written first, so the search runs differently from
+            // what the cost check reads and can cost far more.
             prop_assume!(compiled.unbounded_sequence().is_none());
+            prop_assume!(compiled.shared_with_key().is_none());
             let built = growth_targets(&text);
             for tested in testable(&compiled) {
                 if compiled.costly_with(tested).is_some() {
