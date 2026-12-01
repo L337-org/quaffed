@@ -98,8 +98,8 @@ CI denies warnings, so every lint below at warn fails CI.  Relaxing a pedantic l
   `# Errors` and `# Panics` sections where they apply.
 - **`clippy::pedantic`.**
 - **rustfmt's defaults** settle formatting (`rustfmt.toml`).
-- **rustdoc's warnings**, a broken doc link among them, are denied too: the `rustdoc` job builds
-  the documentation with private items, so a link in a private item's doc is checked as well.
+- **rustdoc's warnings**, a broken doc link among them, are denied too, in private items'
+  documentation as well as public.
 
 ## Licence headers
 
