@@ -398,12 +398,11 @@ const IDENTITIES: &[&str] = &[
     // inside an argument list, beside a comma outside the match.
     "$x[$i]",
     "$a + $b",
-    // Holes that may be empty: none or some, a `/` or a bare `*` at a sequence's edge, and a
-    // class's brackets, which are left out where they would hold nothing.  Not a `def`, whose
-    // comment between the colon and the body is in no capture, so that its rewrite is refused.
+    // Holes that may be empty: none or some, and a `/` or a bare `*` at a sequence's edge.  Not
+    // a `def` or a `class`, whose comment between the colon and the body's first statement is in
+    // no capture, so that its rewrite is refused.
     "$f($~args...)",
     "lambda $~params...: $body",
-    "class $c($~bases...):\n    $body...",
 ];
 
 /// Renames there and back: a pattern, the name in it renamed, the new name, and the pattern
