@@ -99,16 +99,7 @@ const UNNAMED: &str = "#";
 /// nothing and matches exactly what the unnamed hole did.
 #[must_use]
 pub fn name_every_hole(pattern: &Pattern) -> Pattern {
-    let holes = pattern
-        .holes()
-        .enumerate()
-        .map(|(i, (node, hole))| {
-            let mut hole = hole.clone();
-            hole.name.get_or_insert_with(|| format!("{UNNAMED}{i}"));
-            (node, hole)
-        })
-        .collect();
-    Pattern::new(pattern.arena().clone(), holes)
+    pattern.renamed(|i, hole| Some(hole.name.clone().unwrap_or_else(|| format!("{UNNAMED}{i}"))))
 }
 
 /// Every match of `pattern` in `text`, a file's decoded text in `language`, kept by `filter`
@@ -1771,7 +1762,8 @@ fn rewrite_names(rewrite: &Rewrite, names: &[&str]) -> usize {
 
 /// Where a parsed file's code stands, gathered in one walk so that each written site is looked up
 /// rather than searched for: every node's range, and for each offset the parents of the nodes
-/// that start or end there.
+/// that start or end there, and of each token that divides a list ([`Arena::divides`]), which a
+/// sequence may start or end with.
 struct CodeIndex {
     ranges: HashMap<(usize, usize), Vec<Kind>>,
     starting: HashMap<usize, Vec<Option<NodeId>>>,
@@ -1795,6 +1787,22 @@ impl CodeIndex {
                 .push(arena.kind(node));
             index.starting.entry(range.start).or_default().push(parent);
             index.ending.entry(range.end).or_default().push(parent);
+            // A divider among the node's own tokens, not its children's, is the node's item-like.
+            let children: Vec<Range<usize>> = arena
+                .children(node)
+                .map(|child| arena.range(child))
+                .collect();
+            for token in arena.tokens_in(range.clone()) {
+                let at = arena.token_range(token);
+                if arena.divides(token)
+                    && !children
+                        .iter()
+                        .any(|child| child.start <= at.start && at.end <= child.end)
+                {
+                    index.starting.entry(at.start).or_default().push(Some(node));
+                    index.ending.entry(at.end).or_default().push(Some(node));
+                }
+            }
             walk.extend(arena.children(node).map(|child| (child, Some(node))));
         }
         index
@@ -1853,6 +1861,25 @@ fn render(
     lexed: &Lexed,
     base: &str,
 ) -> Result<Rendered, String> {
+    // A name that captured nothing writes nothing, and takes with it in code what its site takes
+    // when empty: the template is rendered without them, each site kept known by its index in
+    // the template as written.
+    let empty: Vec<bool> = rewrite
+        .sites()
+        .iter()
+        .map(|site| {
+            let index = names
+                .iter()
+                .position(|name| *name == site.name)
+                .expect("every site's name was asked for");
+            !site.in_literal && found.captures[index].is_empty()
+        })
+        .collect();
+    let without = empty.contains(&true).then(|| rewrite.without(&empty));
+    let (rewrite, kept) = match &without {
+        Some((reduced, kept)) => (reduced, Some(kept)),
+        None => (rewrite, None),
+    };
     let job = Job {
         language,
         text,
@@ -1888,6 +1915,13 @@ fn render(
             interpolated.join(" and ")
         ));
     }
+    let code = match kept {
+        Some(kept) => code
+            .into_iter()
+            .map(|(range, sequence, name, site)| (range, sequence, name, kept[site]))
+            .collect(),
+        None => code,
+    };
     Ok(Rendered {
         text: written,
         code,
@@ -3035,6 +3069,71 @@ mod tests {
     /// `text` with `pattern` replaced by `with`, or why it was refused.
     fn replaced(pattern: &str, with: &str, text: &str) -> Result<Option<String>, String> {
         edited(pattern, with, text).map(|edited| edited.map(|edited| edited.text))
+    }
+
+    #[test]
+    fn a_name_that_captured_nothing_writes_nothing_and_takes_its_separator() {
+        let text = "f()\nf(1)\nf(1, 2)\n";
+        assert_eq!(
+            replaced("f($~a...)", "g(0, $a...)", text)
+                .unwrap()
+                .as_deref(),
+            Some("g(0)\ng(0, 1)\ng(0, 1, 2)\n")
+        );
+        assert_eq!(
+            replaced("f($~a...)", "g($a..., 0)", text)
+                .unwrap()
+                .as_deref(),
+            Some("g(0)\ng(1, 0)\ng(1, 2, 0)\n")
+        );
+        assert_eq!(
+            replaced("f($~x, $~y)", "g($y, $x)", text)
+                .unwrap()
+                .as_deref(),
+            Some("g()\ng(1)\ng(2, 1)\n")
+        );
+        // Items side by side that captured nothing go together, with the separators they need.
+        assert_eq!(
+            replaced("g($~a, $~b, \"c\")", "h($a, $b, \"c\")", "g(\"c\")\n")
+                .unwrap()
+                .as_deref(),
+            Some("h(\"c\")\n")
+        );
+        assert_eq!(
+            replaced("g($~a, $~b, \"c\")", "h(\"c\", $a, $b)", "g(\"c\")\n")
+                .unwrap()
+                .as_deref(),
+            Some("h(\"c\")\n")
+        );
+        // A class's brackets that hold nothing are left out, as Python leaves them out.
+        assert_eq!(
+            replaced(
+                "class $c($~b...): $body...",
+                "class $c($b...): $body...",
+                "class C: pass\nclass D(B): pass\n"
+            )
+            .unwrap()
+            .as_deref(),
+            Some("class C: pass\nclass D(B): pass\n")
+        );
+        // In a string it writes nothing, and the string keeps the rest.
+        assert_eq!(
+            replaced("f($~a...)", "print(\"args: [$a]\")", "f()\n")
+                .unwrap()
+                .as_deref(),
+            Some("print(\"args: []\")\n")
+        );
+    }
+
+    #[test]
+    fn a_sequence_writes_back_the_divider_it_took() {
+        let text = "def h(*, a): pass\ndef k(a, /): pass\ndef m(): pass\n";
+        assert_eq!(
+            replaced("def $f($~p...): $b...", "def $f($p..., z=1): $b...", text)
+                .unwrap()
+                .as_deref(),
+            Some("def h(*, a, z=1): pass\ndef k(a, /, z=1): pass\ndef m(z=1): pass\n")
+        );
     }
 
     /// What replacing `pattern` by `with` in `text` wrote and questioned, where it was not refused.

@@ -17,14 +17,14 @@
 
 use std::fmt;
 
-use quaffed_syntax::{Arena, Hole, ParseError, Pattern, Rewrite, Site, hole_name_len};
+use quaffed_syntax::{Arena, Hole, NodeId, ParseError, Pattern, Rewrite, Site, hole_name_len};
 use ruff_python_ast::token::TokenKind;
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::Ranged;
 
 use crate::pattern::{
-    Claim, DECORATED, node_spanning, non_ascii_name, not_ascii, parse_as, parse_either,
-    placeholder_stem, starred_where_refused,
+    Claim, DECORATED, Substituted, node_spanning, non_ascii_name, not_ascii, parse_as,
+    parse_either, placeholder_stem, starred_where_refused,
 };
 
 /// Why a rewrite template could not be compiled.  Each that has a place carries it as a byte
@@ -88,6 +88,17 @@ pub enum RewriteError {
         /// Where.
         offset: usize,
     },
+    /// `$~name`, `$~name...` or `$~...` in a rewrite, wherever it stands.  A `~` says, where the
+    /// pattern binds a name, that it may be empty; a rewrite writes the name as `$name`, which
+    /// writes nothing where it captured nothing.
+    MayBeEmpty {
+        /// What was written.
+        spelled: String,
+        /// The same written without `~`.
+        plain: String,
+        /// Where.
+        offset: usize,
+    },
     /// The template is longer than an arena's offsets reach.
     TooLong(quaffed_syntax::TooLong),
 }
@@ -103,7 +114,8 @@ impl RewriteError {
             | RewriteError::BindsNothing { offset, .. }
             | RewriteError::MixedHole { offset, .. }
             | RewriteError::InsideAName { offset, .. }
-            | RewriteError::NonAsciiName { offset, .. } => Some(*offset),
+            | RewriteError::NonAsciiName { offset, .. }
+            | RewriteError::MayBeEmpty { offset, .. } => Some(*offset),
             RewriteError::TooLong(_) => None,
         }
     }
@@ -150,6 +162,12 @@ impl fmt::Display for RewriteError {
                  back there: a hole can stand for a whole name, but not for part of one"
             ),
             RewriteError::NonAsciiName { spelled, .. } => not_ascii(f, spelled),
+            RewriteError::MayBeEmpty { spelled, plain, .. } => write!(
+                f,
+                "\"{spelled}\" is written \"{plain}\" in a rewrite: the \"~\" says where the \
+                 pattern binds a name that it may be empty, and the rewrite writes nothing for a \
+                 name that captured nothing"
+            ),
             RewriteError::TooLong(err) => err.fmt(f),
         }
     }
@@ -227,6 +245,13 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
     let has_code = arena.children(arena.root()).next().is_some();
     let parsed = ruff_python_parser::parse(parsed_text, ParseOptions::from(mode))
         .expect("text the arena was built from parses again");
+    let lists = crate::lists::lists(parsed_text, mode).map_err(|err| match err {
+        ParseError::Invalid { message, offset } => RewriteError::Invalid {
+            message,
+            offset: substituted.written_offset(offset),
+        },
+        ParseError::TooLong(err) => RewriteError::TooLong(err),
+    })?;
     let mut sites = Vec::new();
     for (i, ((claim, spelling), placed)) in claims
         .iter()
@@ -261,7 +286,16 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
                     && usize::from(range.end()) == name.end
                     && node_spanning(&arena, placed).is_some() =>
             {
-                Some(code_site(text, claim, *spelling, &bound)?)
+                let mut site = code_site(text, claim, *spelling, &bound)?;
+                if let Some(node) = node_spanning(&arena, placed) {
+                    (site.when_empty, site.before, site.after) = taken_when_empty(
+                        &lists,
+                        (&arena, node, parsed_text, mode),
+                        claim,
+                        &substituted,
+                    );
+                }
+                Some(site)
             }
             _ => {
                 return Err(RewriteError::InsideAName {
@@ -273,6 +307,54 @@ pub fn compile_rewrite(text: &str, pattern: &Pattern) -> Result<Rewrite, Rewrite
         sites.extend(site);
     }
     Ok(Rewrite::new(text.to_owned(), sites, has_code))
+}
+
+/// What a code site written at `claim` takes with it where its name captured nothing, in the
+/// template as written, as [`Site::when_empty`], [`Site::before`] and [`Site::after`] give it:
+/// itself, and where its node, in `arena` parsed from `parsed` in `mode`, is an item of one of
+/// `lists`, where the separators beside it start and end.  Where it is the only item of a node
+/// that Python leaves out when empty, such as a class's brackets, `class C():` being
+/// `class C:`, it takes that node, so that the rewrite writes no brackets the code means
+/// nothing by.
+fn taken_when_empty(
+    lists: &[Vec<std::ops::Range<usize>>],
+    (arena, node, parsed, mode): (&Arena<'_>, NodeId, &str, Mode),
+    claim: &Claim,
+    substituted: &Substituted,
+) -> (std::ops::Range<usize>, Option<usize>, Option<usize>) {
+    let range = arena.range(node);
+    let shape = |cut: &std::ops::Range<usize>| -> Option<Vec<&'static str>> {
+        let text = format!("{}{}", &parsed[..cut.start], &parsed[cut.end..]);
+        let arena = parse_as(&text, mode).ok()?;
+        Some(arena.nodes().map(|n| arena.kind(n).name()).collect())
+    };
+    if let Some(parent) = arena
+        .nodes()
+        .find(|&n| arena.children(n).eq(std::iter::once(node)))
+    {
+        let around = arena.range(parent);
+        if around != range && shape(&around).is_some() && shape(&around) == shape(&range) {
+            return (
+                substituted.written_offset(around.start)..substituted.written_offset(around.end),
+                None,
+                None,
+            );
+        }
+    }
+    let place = lists.iter().find_map(|list| {
+        list.iter()
+            .position(|item| *item == range)
+            .map(|at| (list, at))
+    });
+    let (before, after) = place.map_or((None, None), |(list, at)| {
+        (
+            at.checked_sub(1)
+                .map(|before| substituted.written_offset(list[before].end)),
+            list.get(at + 1)
+                .map(|after| substituted.written_offset(after.start)),
+        )
+    });
+    (claim.written.clone(), before, after)
 }
 
 /// The site a claim inside a string, an f-string's or t-string's literal part, or a comment
@@ -303,6 +385,9 @@ fn literal_site(
         });
     }
     Ok(Some(Site {
+        when_empty: written.clone(),
+        before: None,
+        after: None,
         written,
         name: name.to_owned(),
         in_literal: true,
@@ -342,8 +427,45 @@ fn code_site(
             written: claim.written.clone(),
             name: name.to_owned(),
             in_literal: false,
+            when_empty: claim.written.clone(),
+            before: None,
+            after: None,
         }),
     }
+}
+
+/// Refuses what the `$` at `start` of `text` spells, if it is a name with a letter outside ASCII
+/// in it, or a hole written with `~`: neither is ever text in a template.
+fn refused_spelling(text: &str, start: usize) -> Result<(), RewriteError> {
+    let after = start + 1;
+    let foreign = non_ascii_name(&text[start..]);
+    if foreign > 0 {
+        return Err(RewriteError::NonAsciiName {
+            spelled: text[start..start + foreign].to_owned(),
+            offset: start,
+        });
+    }
+    if let Some(rest) = text[after..].strip_prefix('~') {
+        let length = if rest.starts_with("...") {
+            3
+        } else {
+            let name = hole_name_len(rest);
+            name + if name > 0 && rest[name..].starts_with("...") {
+                3
+            } else {
+                0
+            }
+        };
+        if length > 0 {
+            let end = after + 1 + length;
+            return Err(RewriteError::MayBeEmpty {
+                spelled: text[start..end].to_owned(),
+                plain: format!("${}", &text[after + 1..end]),
+                offset: start,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Every `$` the template spells before a name, a brace or `...`, in order, with how it is
@@ -357,13 +479,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
     while let Some(found) = text[at..].find('$') {
         let start = at + found;
         let after = start + 1;
-        let foreign = non_ascii_name(&text[start..]);
-        if foreign > 0 {
-            return Err(RewriteError::NonAsciiName {
-                spelled: text[start..start + foreign].to_owned(),
-                offset: start,
-            });
-        }
+        refused_spelling(text, start)?;
         if text[after..].starts_with('{') {
             let length = hole_name_len(&text[after + 1..]);
             let close = after + 1 + length;
@@ -388,6 +504,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
                 hole: Hole {
                     name: Some(text[after + 1..close].to_owned()),
                     sequence: false,
+                    may_be_empty: false,
                 },
             });
             spellings.push(Spelling::Braced);
@@ -400,6 +517,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
                 hole: Hole {
                     name: None,
                     sequence: true,
+                    may_be_empty: false,
                 },
             });
             spellings.push(Spelling::Dots);
@@ -429,6 +547,7 @@ fn claim(text: &str) -> Result<(Vec<Claim>, Vec<Spelling>), RewriteError> {
             hole: Hole {
                 name: Some(name.to_owned()),
                 sequence,
+                may_be_empty: false,
             },
         });
         spellings.push(Spelling::Bare);
@@ -679,6 +798,30 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_hole_that_may_be_empty_is_written_without_its_tilde() {
+        let err = refused("g($~a)");
+        assert_eq!(
+            err,
+            RewriteError::MayBeEmpty {
+                spelled: "$~a".into(),
+                plain: "$a".into(),
+                offset: 2
+            }
+        );
+        assert!(
+            err.to_string()
+                .starts_with("\"$~a\" is written \"$a\" in a rewrite"),
+            "{err}"
+        );
+        assert!(
+            matches!(refused("g(\"$~a...\")"), RewriteError::MayBeEmpty { plain, .. } if plain == "$a...")
+        );
+        assert!(
+            matches!(refused("g($~...)"), RewriteError::MayBeEmpty { plain, .. } if plain == "$...")
+        );
     }
 
     #[test]

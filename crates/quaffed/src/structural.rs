@@ -35,7 +35,7 @@ pub struct Unparsed {
 
 /// Whether a match in the file parsed into the arena given, binding a `where`'s names to the
 /// nodes given, in order, passes.
-pub type Holds<'a> = dyn Fn(&Arena<'_>, &[NodeId]) -> bool + 'a;
+pub type Holds<'a> = dyn Fn(&Arena<'_>, &[Option<NodeId>]) -> bool + 'a;
 
 /// A `where` over what a pattern binds: the names it tests, and whether a match that binds them
 /// to the nodes given, in that order, passes.
@@ -178,7 +178,8 @@ mod tests {
         let offered = std::cell::RefCell::new(Vec::new());
         let filter = Where {
             names: vec!["a", "b"],
-            holds: Box::new(|arena: &Arena<'_>, nodes: &[NodeId]| {
+            holds: Box::new(|arena: &Arena<'_>, nodes: &[Option<NodeId>]| {
+                let nodes: Vec<NodeId> = nodes.iter().map(|node| node.expect("bound")).collect();
                 offered.borrow_mut().push(
                     nodes
                         .iter()
