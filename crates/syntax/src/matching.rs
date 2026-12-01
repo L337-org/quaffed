@@ -6138,7 +6138,12 @@ mod trees {
             prop_assume!(!run || items.split_whitespace().any(|word| !word.starts_with('$')));
             let text = if run { items } else { format!("(D {items})") };
             let compiled = super::trees::pattern(&text);
+            // Every compiler refuses these before it asks the cost, so no search ever meets
+            // one.  A name shared with an item found by its key is bound where the found item
+            // is matched, not where it is written first, so the search runs differently from
+            // what the cost check reads and can cost far more.
             prop_assume!(compiled.unbounded_sequence().is_none());
+            prop_assume!(compiled.shared_with_key().is_none());
             let built = growth_targets(&text);
             for tested in testable(&compiled) {
                 if compiled.costly_with(tested).is_some() {
