@@ -327,9 +327,14 @@ where it lives:
   writes back, unless carried at a bracket's edge, and a trailing comma with no one place to go.
   A block's comments are its statements' or its header's, not left between them: comments on
   lines of their own before a block's first statement widen the capture that starts there
-  (`leading_comments`), and one on the header's line is carried to the end of the line the
-  rewrite writes before that capture (`carry_header_comments`), since a reader points at each
-  with the code it stands beside (principle 7).
+  (`leading_comments`), and move to another depth with those statements (`moved` measures the
+  depth from the first line of code), and one on the header's line is carried to the end of the
+  line the rewrite writes before that capture (`Header::carry`), since a reader points at each
+  with the code it stands beside (principle 7).  The blank lines between a header and its block
+  stand where the rewrite writes none there itself (`Header::carry_blank_lines`), as between two
+  statement holes, and brackets the template writes round sites that all wrote nothing stay
+  where the file wrote them empty, comments aside (`brackets_written_empty`): what the pattern
+  did not mention, the edit does not touch (principle 2).
 - **Unnamed holes are named** (`name_every_hole`), so a bracket inside what a hole matched is the
   hole's.
 - **Matches nested in one another's holes are rewritten in levels** (`nested`); other overlaps are

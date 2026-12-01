@@ -1311,7 +1311,8 @@ written.  A replace whose count does not hold says so first, exit 2, as any edit
   A comment on lines of its own before the first statement of a block goes with the hole that
   takes that statement, and one after a compound statement's header, on the header's line, is
   carried to the end of the line the rewrite writes before the block: so `class $c($b...):` then
-  `$body...` rewrites a class whatever comments open its body.  Where the rewrite writes the
+  `$body...` rewrites a class whatever comments open its body.  Comments that go with the
+  statements go to their depth too, wherever the rewrite writes them.  Where the rewrite writes the
   block on the header's line there is no such line, and a comment there refuses the edit.  A
   comment before an `elif`, `else` or `except` is in no hole's reach, so an edit that spells such
   a clause is refused wherever one has such a comment.

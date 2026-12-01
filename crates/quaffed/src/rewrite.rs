@@ -1979,7 +1979,7 @@ fn render(
             !site.in_literal && found.captures[index].is_empty()
         })
         .collect();
-    let written_empty = brackets_written_empty(text, found, names, rewrite);
+    let written_empty = brackets_written_empty(text, lexed, found, names, rewrite);
     let without = empty
         .contains(&true)
         .then(|| rewrite.without(&empty, &written_empty));
@@ -2207,10 +2207,11 @@ impl Header<'_> {
 }
 
 /// For each of `rewrite`'s sites, whether the file wrote the brackets round it ([`Site::around`])
-/// empty where `found` captured nothing, as `class C():` has them: such brackets stay where every
-/// site in them writes nothing, and go where the file wrote none.
+/// empty, comments aside, where `found` captured nothing, as `class C():` has them: such brackets
+/// stay where every site in them writes nothing, and go where the file wrote none.
 fn brackets_written_empty(
     text: &str,
+    lexed: &Lexed,
     found: &Captured,
     names: &[&str],
     rewrite: &Rewrite,
@@ -2230,10 +2231,14 @@ fn brackets_written_empty(
             let (Some(open), Some(close)) = (spelled.chars().next(), spelled.chars().last()) else {
                 return false;
             };
-            text[found.captures[index].start..]
-                .trim_start()
-                .strip_prefix(open)
-                .is_some_and(|rest| rest.trim_start().starts_with(close))
+            // Only layout between them, comments included, which stay with the brackets.
+            let at = found.captures[index].start;
+            let at = at + (text[at..].len() - text[at..].trim_start().len());
+            text[at..].starts_with(open) && {
+                let inside = at + open.len_utf8();
+                let past = past_comments(text, lexed, &(inside..text.len())).start;
+                text[past..].starts_with(close)
+            }
         })
         .collect()
 }
@@ -3501,6 +3506,15 @@ mod tests {
                 "class A():\n\n    x = 1\n"
             ),
             "class A():\n\n    x = 1\n"
+        );
+        // A comment inside them is layout, and stays with them.
+        assert_eq!(
+            ok(
+                with,
+                "class $c($b...):\n    $body...",
+                "class A(  # c\n):\n    x = 1\n"
+            ),
+            "class A(  # c\n):\n    x = 1\n"
         );
         // Moved to another depth, comments and all.
         assert_eq!(
