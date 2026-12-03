@@ -1698,6 +1698,10 @@ struct Matcher<'p, 't> {
     /// and which names' bindings were asked for ([`Matcher::ways`]): kept for every start in one
     /// node's parts, since none depends on where the match started.
     ways_seen: RefCell<HashMap<WaysAt, Rc<[Way]>>>,
+    /// The ways in which a sequence nothing reads, and that may be left out, takes at least one
+    /// node from a place, kept as [`Matcher::ways_seen`] is ([`Matcher::ways_sequence`]).  Kept
+    /// apart from it because they are not every way from there: the sequence may be left out.
+    lengths_seen: RefCell<HashMap<WaysAt, Rc<[Way]>>>,
     /// For each pair of nodes whose parts' code a name has been compared between, by the node
     /// it was bound in and the node it was compared in: nothing once compared, and the two
     /// nodes' code read together once compared again ([`Matcher::equal_run`]).
@@ -1823,6 +1827,7 @@ impl<'p, 't> Matcher<'p, 't> {
             outcomes: RefCell::default(),
             bound_outcomes: RefCell::default(),
             ways_seen: RefCell::default(),
+            lengths_seen: RefCell::default(),
             joints: RefCell::default(),
             #[cfg(test)]
             work: std::cell::Cell::new(0),
@@ -1887,6 +1892,7 @@ impl<'p, 't> Matcher<'p, 't> {
     /// every start among one node's parts, and are kept no longer.
     fn next_node(&self) {
         self.ways_seen.borrow_mut().clear();
+        self.lengths_seen.borrow_mut().clear();
     }
 
     fn unbound(&self) -> Bindings {
@@ -2622,12 +2628,18 @@ impl<'p, 't> Matcher<'p, 't> {
         {
             // Nothing reads what the sequence takes, so the ways from one place are those after
             // stopping there, then those from the next place it could stop: worked out from the
-            // block's last stop back, each once, however many places reach it.
+            // block's last stop back, each once, however many places reach it.  Where it cannot
+            // be left out those are every way from there, which `ways` would find again.
+            let lengths = if list.skips.get(at).is_none_or(Vec::is_empty) {
+                &self.ways_seen
+            } else {
+                &self.lengths_seen
+            };
             let mut later: Rc<[Way]> = Rc::from(Vec::new());
             for &stop in stops.iter().rev() {
                 let key = ways_at(&list, within, next(stop), at, exports, &bindings);
                 if stop != place.from
-                    && let Some(found) = self.ways_seen.borrow().get(&key)
+                    && let Some(found) = lengths.borrow().get(&key)
                 {
                     later = Rc::clone(found);
                     continue;
@@ -2647,7 +2659,7 @@ impl<'p, 't> Matcher<'p, 't> {
                 }
                 later = out.into();
                 if stop != place.from {
-                    self.ways_seen.borrow_mut().insert(key, Rc::clone(&later));
+                    lengths.borrow_mut().insert(key, Rc::clone(&later));
                 }
             }
             return later.to_vec();
