@@ -1698,6 +1698,10 @@ struct Matcher<'p, 't> {
     /// and which names' bindings were asked for ([`Matcher::ways`]): kept for every start in one
     /// node's parts, since none depends on where the match started.
     ways_seen: RefCell<HashMap<WaysAt, Rc<[Way]>>>,
+    /// The ways in which a sequence nothing reads, and that may be left out, takes at least one
+    /// node from a place, kept as [`Matcher::ways_seen`] is ([`Matcher::ways_sequence`]).  Kept
+    /// apart from it because they are not every way from there: the sequence may be left out.
+    lengths_seen: RefCell<HashMap<WaysAt, Rc<[Way]>>>,
     /// For each pair of nodes whose parts' code a name has been compared between, by the node
     /// it was bound in and the node it was compared in: nothing once compared, and the two
     /// nodes' code read together once compared again ([`Matcher::equal_run`]).
@@ -1823,6 +1827,7 @@ impl<'p, 't> Matcher<'p, 't> {
             outcomes: RefCell::default(),
             bound_outcomes: RefCell::default(),
             ways_seen: RefCell::default(),
+            lengths_seen: RefCell::default(),
             joints: RefCell::default(),
             #[cfg(test)]
             work: std::cell::Cell::new(0),
@@ -1887,6 +1892,7 @@ impl<'p, 't> Matcher<'p, 't> {
     /// every start among one node's parts, and are kept no longer.
     fn next_node(&self) {
         self.ways_seen.borrow_mut().clear();
+        self.lengths_seen.borrow_mut().clear();
     }
 
     fn unbound(&self) -> Bindings {
@@ -2622,12 +2628,18 @@ impl<'p, 't> Matcher<'p, 't> {
         {
             // Nothing reads what the sequence takes, so the ways from one place are those after
             // stopping there, then those from the next place it could stop: worked out from the
-            // block's last stop back, each once, however many places reach it.
+            // block's last stop back, each once, however many places reach it.  Where it cannot
+            // be left out those are every way from there, which `ways` would find again.
+            let lengths = if list.skips.get(at).is_none_or(Vec::is_empty) {
+                &self.ways_seen
+            } else {
+                &self.lengths_seen
+            };
             let mut later: Rc<[Way]> = Rc::from(Vec::new());
             for &stop in stops.iter().rev() {
                 let key = ways_at(&list, within, next(stop), at, exports, &bindings);
                 if stop != place.from
-                    && let Some(found) = self.ways_seen.borrow().get(&key)
+                    && let Some(found) = lengths.borrow().get(&key)
                 {
                     later = Rc::clone(found);
                     continue;
@@ -2647,7 +2659,7 @@ impl<'p, 't> Matcher<'p, 't> {
                 }
                 later = out.into();
                 if stop != place.from {
-                    self.ways_seen.borrow_mut().insert(key, Rc::clone(&later));
+                    lengths.borrow_mut().insert(key, Rc::clone(&later));
                 }
             }
             return later.to_vec();
@@ -5371,6 +5383,24 @@ mod trees {
         for wanted in ["p", "s"] {
             assert_eq!(kept(wanted), Vec::<String>::new(), "{wanted}");
         }
+    }
+
+    /// A sequence that may be empty, from a later start, is left out too: the ways an earlier
+    /// start found it taking one node or more from a place are not every way from there.  Here
+    /// `$a` is accepted only where it starts at a multiple of three, so the run from the first
+    /// `y` passes over two ways to the third, and the run from the second binds `$a` to the
+    /// next `x` with `$~p...` empty.
+    #[test]
+    fn a_where_over_a_run_leaves_out_a_sequence_from_a_later_start() {
+        let compiled = super::trees::pattern("y $~p... $a");
+        let (built, _) = build("[x x x y x y x x]");
+        let kept: Vec<String> = find_where(&compiled, &built, &["a"], &mut |nodes| {
+            nodes[0].is_some_and(|node| built.range(node).start % 3 == 0)
+        })
+        .into_iter()
+        .map(|m| built.text()[m.range].to_owned())
+        .collect();
+        assert_eq!(kept, ["y x y x", "y x"]);
     }
 
     /// `matches_at` with `anywhere` looks inside the node it is given, never beside it.

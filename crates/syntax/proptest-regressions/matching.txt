@@ -26,3 +26,4 @@ cc b1b343a3309a5e764acdfe287fd38fb6dfc72b4d8c52be9f1d79bd0536c2d184 # shrinks to
 cc 296cdfc5034530332a35c8f702b33f72eb10aa7d5b0f4533e3cab4442dd045c3 # shrinks to items = ["x", "(=k x $b)", "$~a", "x"], run = true
 cc 582dacff3e67850157382e8e0a7fe641981cdef63502a53a6c6ae5ca35f119c9 # shrinks to pattern = ["y", "$~a", "$~p...", "x"], target = ["y", "x"], length = 1
 cc 71fa6b649289d67418466d332cd8765f8b1355925b2bbedbb1709a3e3a77f4d5 # shrinks to items = ["$~p...", "(=k x (g $p... $q... $~...))", "$q...", "x"], run = false
+cc 55d18bb8890a02744b223505f5baf656c2e086cc1ab27754a30d266c79e4db13 # shrinks to pattern = ["y", "$~p...", "$a"], target = ["x", "x", "x", "y", "x", "y", "x", "x"], length = 3
