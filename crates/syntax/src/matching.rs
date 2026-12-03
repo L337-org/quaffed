@@ -5385,6 +5385,24 @@ mod trees {
         }
     }
 
+    /// A sequence that may be empty, from a later start, is left out too: the ways an earlier
+    /// start found it taking one node or more from a place are not every way from there.  Here
+    /// `$a` is accepted only where it starts at a multiple of three, so the run from the first
+    /// `y` passes over two ways to the third, and the run from the second binds `$a` to the
+    /// next `x` with `$~p...` empty.
+    #[test]
+    fn a_where_over_a_run_leaves_out_a_sequence_from_a_later_start() {
+        let compiled = super::trees::pattern("y $~p... $a");
+        let (built, _) = build("[x x x y x y x x]");
+        let kept: Vec<String> = find_where(&compiled, &built, &["a"], &mut |nodes| {
+            nodes[0].is_some_and(|node| built.range(node).start % 3 == 0)
+        })
+        .into_iter()
+        .map(|m| built.text()[m.range].to_owned())
+        .collect();
+        assert_eq!(kept, ["y x y x", "y x"]);
+    }
+
     /// `matches_at` with `anywhere` looks inside the node it is given, never beside it.
     #[test]
     fn anywhere_is_inside_the_node_and_nowhere_else() {
