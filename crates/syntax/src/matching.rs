@@ -5841,9 +5841,9 @@ mod trees {
     }
 
     proptest! {
-        // About one generated run in five is assumed away - nothing but holes, a sequence at its
-        // edge, a name shared with a found item before it, or too costly - which the default
-        // limit on rejects leaves little room for.
+        // Generated runs are assumed away - nothing but holes, a sequence at its edge, a name
+        // shared with a found item before it, or too costly - more often than the default limit
+        // on rejects allows for.
         #![proptest_config(ProptestConfig {
             cases: 4000,
             max_global_rejects: 4096,
