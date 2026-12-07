@@ -4847,6 +4847,12 @@ mod trees {
                 .is_some()
         );
         assert!(
+            pattern("(D $~a (=k x (g $... $~a)) $b)")
+                .shared_with_key()
+                .is_some(),
+            "a sequence beside the name in the found item gives the name more than one way"
+        );
+        assert!(
             pattern("(c (=k a (g $a...)) ; (g $a...))")
                 .shared_with_key()
                 .is_none(),
@@ -5836,7 +5842,8 @@ mod trees {
 
     proptest! {
         // About one generated run in five is assumed away - nothing but holes, a sequence at its
-        // edge, or too costly - which the default limit on rejects leaves little room for.
+        // edge, a name shared with a found item before it, or too costly - which the default
+        // limit on rejects leaves little room for.
         #![proptest_config(ProptestConfig {
             cases: 4000,
             max_global_rejects: 4096,
@@ -5850,10 +5857,13 @@ mod trees {
         ) {
             let pattern = format!("(D {})", trimmed(&pattern));
             let target = format!("(D {})", trimmed(&target));
+            let compiled = super::trees::pattern(&pattern);
+            // Every compiler refuses a name shared with a found item before it, which the search
+            // can miss a match of, so no search meets one.
+            prop_assume!(compiled.shared_with_key().is_none());
             let (fast, slow) = both(&pattern, &target);
             prop_assert_eq!(&fast, &slow, "{} over {}", pattern, target);
             let (built, _) = build(&target);
-            let compiled = super::trees::pattern(&pattern);
             let oracle: Vec<String> = Oracle { pattern: &compiled, target: &built }
                 .find()
                 .into_iter()
