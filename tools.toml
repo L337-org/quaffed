@@ -3,6 +3,9 @@
 # Install from this file with `scripts/install-tools`; never name a version anywhere else.  How
 # to add a tool, and why the format is restricted, is in architecture/tools.md.
 #
+# A value of "locked:CRATE" is the version Cargo.lock has for CRATE, for a tool that must match a
+# library exactly: the library's update, Dependabot's included, then moves the tool with it.
+#
 # The format is a strict subset of TOML that the install script reads without a TOML parser:
 # section headers, `name = "value"` lines, comments and blank lines.  Anything else is an error.
 
@@ -14,8 +17,8 @@ cargo-llvm-cov = "0.9.1"
 cargo-mutants = "27.1.0"
 flamegraph = "0.6.14"
 cargo-fuzz = "0.13.2"
-# The instruction-count benchmarks' runner; the `gungraun` library in Cargo.lock must match it.
-gungraun-runner = "0.20.0"
+# The instruction-count benchmarks' runner, which gungraun refuses at any version but its own.
+gungraun-runner = "locked:gungraun"
 
 # Nightly toolchains, each pinned by date and named for the one job that needs it, so no other
 # job installs it.  A nightly that can be scoped by directory is
