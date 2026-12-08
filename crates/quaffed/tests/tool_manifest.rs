@@ -414,19 +414,31 @@ fn the_install_script_takes_a_locked_version_from_cargo_lock() {
 
 #[test]
 fn the_install_script_stops_when_cargo_lock_cannot_give_the_version() {
-    let manifest = "[cargo-install]\ngungraun-runner = \"locked:gungraun\"\n";
+    let named = "[cargo-install]\ngungraun-runner = \"locked:gungraun\"\n";
     let one = "[[package]]\nname = \"gungraun\"\nversion = \"0.20.1\"\n";
-    for (index, (lock, expected)) in [
-        (None, "Cargo.lock, which does not exist"),
+    let two = format!("{one}\n[[package]]\nname = \"gungraun\"\nversion = \"0.19.0\"\n");
+    let from = "tools.toml:2: the version of crate \"gungraun\" comes from";
+    for (index, (manifest, lock, expected)) in [
         (
-            Some("[[package]]\nname = \"gungraun-macros\"\nversion = \"0.10.1\"\n"),
-            "Cargo.lock, which has no gungraun",
+            named,
+            None,
+            format!("{from} {{lock}}, which does not exist"),
         ),
         (
-            Some(
-                format!("{one}\n[[package]]\nname = \"gungraun\"\nversion = \"0.19.0\"\n").as_str(),
-            ),
-            "has 2 versions of it (0.20.1, 0.19.0)",
+            named,
+            Some("[[package]]\nname = \"gungraun-macros\"\nversion = \"0.10.1\"\n"),
+            format!("{from} {{lock}}, which has no \"gungraun\""),
+        ),
+        (
+            named,
+            Some(two.as_str()),
+            format!("{from} {{lock}}, which has 2 versions of it (0.20.1, 0.19.0)"),
+        ),
+        // An empty crate name is named as the fault, not quoted as an empty string.
+        (
+            "[cargo-install]\ngungraun-runner = \"locked:\"\n",
+            Some(one),
+            "tools.toml:2: locked: names no crate to take the version from".to_owned(),
         ),
     ]
     .into_iter()
@@ -436,15 +448,18 @@ fn the_install_script_stops_when_cargo_lock_cannot_give_the_version() {
         if let Some(lock) = lock {
             fs::write(sandbox.dir.join("Cargo.lock"), lock).expect("writing the fixture lock");
         }
+        let expected = expected.replace(
+            "{lock}",
+            &sandbox.dir.join("Cargo.lock").display().to_string(),
+        );
         sandbox.stub("cargo", "exit 0");
         for args in [&["--list"][..], &["gungraun-runner"]] {
             let output = sandbox.run(args);
             assert!(!output.status.success(), "{args:?} succeeded with {lock:?}");
             let err = stderr(&output);
             assert!(
-                err.contains("tools.toml:2: gungraun's version comes from")
-                    && err.contains(expected),
-                "{args:?} with {lock:?} gave {err:?}"
+                err.contains(&expected),
+                "{args:?} with {lock:?} gave {err:?}, not {expected:?}"
             );
         }
         assert!(

@@ -31,7 +31,8 @@ die() {
 # that asked for it.  Every [[package]] entry starts with its name and then its version.
 locked_version() {
     local crate="$1" where="$2" line current="" found="" count=0
-    [[ -f "$lock" ]] || die "$where: $crate's version comes from $lock, which does not exist"
+    [[ -n "$crate" ]] || die "$where: locked: names no crate to take the version from"
+    [[ -f "$lock" ]] || die "$where: the version of crate \"$crate\" comes from $lock, which does not exist"
     while IFS= read -r line || [[ -n "$line" ]]; do
         case "$line" in
             '[[package]]') current="" ;;
@@ -48,9 +49,9 @@ locked_version() {
                 ;;
         esac
     done <"$lock"
-    [[ $count -gt 0 ]] || die "$where: $crate's version comes from $lock, which has no $crate"
+    [[ $count -gt 0 ]] || die "$where: the version of crate \"$crate\" comes from $lock, which has no \"$crate\""
     [[ $count -eq 1 ]] ||
-        die "$where: $crate's version comes from $lock, which has $count versions of it ($found), so the one to match is ambiguous"
+        die "$where: the version of crate \"$crate\" comes from $lock, which has $count versions of it ($found), so the one to match is ambiguous"
     printf '%s' "$found"
 }
 
