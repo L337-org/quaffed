@@ -9,10 +9,10 @@
 # Callgrind on arm64 cannot count through (Cargo.toml says why) - and leaves a summary.json for
 # each benchmark, with its Callgrind profile, under OUT.
 #
-# The runner is the version TREE's own tools.toml pins, since gungraun refuses a runner of
-# another version than its library: one on PATH at that version is used, and otherwise TREE's
-# scripts/install-tools installs it under OUT.  So main's tree and a pull request that moves the
-# pin are each counted with their own.
+# The runner is the version TREE's own tools.toml gives, which is its Cargo.lock's gungraun,
+# since gungraun refuses a runner of another version than its library: one on PATH at that
+# version is used, and otherwise TREE's scripts/install-tools installs it under OUT.  So main's
+# tree and a pull request that moves the library are each counted with their own.
 #
 # A tree with no benchmark target - main before the benchmarks existed - gets the file
 # OUT/no-benchmarks instead, which scripts/benchmark-gate accepts for main only.

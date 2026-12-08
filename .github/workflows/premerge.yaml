@@ -158,9 +158,9 @@ jobs:
         run: cargo doc --workspace --no-deps --locked --document-private-items
 
   tools:
-    # Every cargo-installed tool in tools.toml builds at its pinned version.  The install is
-    # cached on a hash of the manifest, so this costs a cache restore until tools.toml changes;
-    # then it builds what changed, so a bad pin fails on the pull request that introduces it
+    # Every cargo-installed tool in tools.toml builds at its pinned version.  The install action
+    # caches what it builds, so this costs a cache restore until a listed version changes; then
+    # it builds what changed, so a bad pin fails on the pull request that introduces it
     # rather than in the first job to use the tool.  Toolchains are left to the jobs that use
     # them (--cargo).
     runs-on: [ubuntu-latest]

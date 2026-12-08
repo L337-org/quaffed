@@ -6,7 +6,7 @@
 //! formed, `scripts/install-tools` reads it exactly as this file does, the script stops with
 //! the tool and version named when an install fails, no workflow names a version or installs a
 //! tool itself, no workflow installs from apt but through the action that caches the packages,
-//! and `gungraun-runner` moves with the `gungraun` library.
+//! and `gungraun-runner` takes its version from the `gungraun` library in `Cargo.lock`.
 //! `architecture/tools.md` has the reasoning.
 
 use std::collections::BTreeSet;
@@ -94,6 +94,15 @@ fn is_exact_version(value: &str) -> bool {
             .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
+/// The crate a `locked:CRATE` value takes its version from, in `Cargo.lock`.
+fn locked_crate(value: &str) -> Option<&str> {
+    value.strip_prefix("locked:").filter(|c| {
+        !c.is_empty()
+            && c.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    })
+}
+
 fn is_dated_nightly(value: &str) -> bool {
     // nightly-YYYY-MM-DD: an undated channel moves underneath every run that uses it.
     let Some(date) = value.strip_prefix("nightly-") else {
@@ -122,10 +131,12 @@ fn manifest_problems(entries: &[Entry]) -> Vec<String> {
             problems.push(format!("{} is named twice", e.name));
         }
         match e.section.as_str() {
-            "cargo-install" if !is_exact_version(&e.value) => problems.push(format!(
-                "{} = {:?} is not an exact MAJOR.MINOR.PATCH version",
-                e.name, e.value
-            )),
+            "cargo-install" if !is_exact_version(&e.value) && locked_crate(&e.value).is_none() => {
+                problems.push(format!(
+                    "{} = {:?} is neither an exact MAJOR.MINOR.PATCH version nor locked:CRATE",
+                    e.name, e.value
+                ));
+            }
             "toolchain" if !is_dated_nightly(&e.value) => problems.push(format!(
                 "{} = {:?} is not a nightly pinned by date (nightly-YYYY-MM-DD)",
                 e.name, e.value
@@ -205,10 +216,17 @@ fn malformed_manifests_are_rejected_by_the_test_and_the_script_alike() {
         );
     }
     for (text, expected) in [
-        ("[cargo-install]\ncargo-insta = \"1.48\"\n", "not an exact"),
+        (
+            "[cargo-install]\ncargo-insta = \"1.48\"\n",
+            "neither an exact",
+        ),
+        (
+            "[cargo-install]\ncargo-insta = \"locked:\"\n",
+            "nor locked:CRATE",
+        ),
         (
             "[cargo-install]\ncargo-insta = \"^1.48.0\"\n",
-            "not an exact",
+            "neither an exact",
         ),
         (
             "[toolchain]\nnightly-coverage = \"nightly\"\n",
@@ -346,7 +364,109 @@ fn the_install_script_reads_the_manifest_as_this_test_does() {
             }
         })
         .collect();
-    assert_eq!(listed, manifest());
+    // The script prints a locked:CRATE value as the version it stands for, found here
+    // independently of the script's own reading of Cargo.lock.
+    let lock = read(&workspace_root().join("Cargo.lock"));
+    let expected: Vec<Entry> = manifest()
+        .into_iter()
+        .map(|mut e| {
+            if e.section == "cargo-install"
+                && let Some(krate) = locked_crate(&e.value)
+            {
+                let versions = locked_versions(&lock, krate);
+                let [only] = versions.as_slice() else {
+                    panic!(
+                        "{} = {:?}, but Cargo.lock has {krate} at {versions:?}",
+                        e.name, e.value
+                    );
+                };
+                e.value = only.clone();
+            }
+            e
+        })
+        .collect();
+    assert_eq!(listed, expected);
+}
+
+#[test]
+fn the_install_script_takes_a_locked_version_from_cargo_lock() {
+    let manifest = "[cargo-install]\ngungraun-runner = \"locked:gungraun\"\n";
+    // gungraun-macros comes first, so a script that matched names by prefix would take its
+    // version instead.
+    let lock = "[[package]]\nname = \"gungraun-macros\"\nversion = \"0.10.1\"\n\n\
+                [[package]]\nname = \"gungraun\"\nversion = \"0.20.1\"\nsource = \"registry\"\n";
+    let sandbox = Sandbox::new("locked", manifest);
+    fs::write(sandbox.dir.join("Cargo.lock"), lock).expect("writing the fixture lock");
+    sandbox.stub("cargo", "exit 0");
+    let output = sandbox.run(&["--list"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "cargo-install gungraun-runner 0.20.1\n"
+    );
+    let output = sandbox.run(&["gungraun-runner"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        sandbox.calls("cargo"),
+        ["install --locked --version =0.20.1 gungraun-runner"]
+    );
+}
+
+#[test]
+fn the_install_script_stops_when_cargo_lock_cannot_give_the_version() {
+    let named = "[cargo-install]\ngungraun-runner = \"locked:gungraun\"\n";
+    let one = "[[package]]\nname = \"gungraun\"\nversion = \"0.20.1\"\n";
+    let two = format!("{one}\n[[package]]\nname = \"gungraun\"\nversion = \"0.19.0\"\n");
+    let from = "tools.toml:2: the version of crate \"gungraun\" comes from";
+    for (index, (manifest, lock, expected)) in [
+        (
+            named,
+            None,
+            format!("{from} {{lock}}, which does not exist"),
+        ),
+        (
+            named,
+            Some("[[package]]\nname = \"gungraun-macros\"\nversion = \"0.10.1\"\n"),
+            format!("{from} {{lock}}, which has no \"gungraun\""),
+        ),
+        (
+            named,
+            Some(two.as_str()),
+            format!("{from} {{lock}}, which has 2 versions of it (0.20.1, 0.19.0)"),
+        ),
+        // An empty crate name is named as the fault, not quoted as an empty string.
+        (
+            "[cargo-install]\ngungraun-runner = \"locked:\"\n",
+            Some(one),
+            "tools.toml:2: locked: names no crate to take the version from".to_owned(),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sandbox = Sandbox::new(&format!("locked-fails-{index}"), manifest);
+        if let Some(lock) = lock {
+            fs::write(sandbox.dir.join("Cargo.lock"), lock).expect("writing the fixture lock");
+        }
+        let expected = expected.replace(
+            "{lock}",
+            &sandbox.dir.join("Cargo.lock").display().to_string(),
+        );
+        sandbox.stub("cargo", "exit 0");
+        for args in [&["--list"][..], &["gungraun-runner"]] {
+            let output = sandbox.run(args);
+            assert!(!output.status.success(), "{args:?} succeeded with {lock:?}");
+            let err = stderr(&output);
+            assert!(
+                err.contains(&expected),
+                "{args:?} with {lock:?} gave {err:?}, not {expected:?}"
+            );
+        }
+        assert!(
+            sandbox.calls("cargo").is_empty(),
+            "installed without a version"
+        );
+    }
 }
 
 #[test]
@@ -807,23 +927,28 @@ fn locked_versions(lock: &str, package: &str) -> Vec<String> {
     versions
 }
 
-/// Checks that the manifest's `gungraun-runner` and the locked `gungraun` library agree.
+/// Checks that the manifest's `gungraun-runner` takes its version from the locked `gungraun`.
 ///
-/// gungraun refuses to run against a runner of a different version, so they move together:
-/// either both are present at one version, or neither is.
+/// gungraun refuses to run against a runner of a different version, so the runner names no version
+/// of its own: either it is `locked:gungraun` and the library is locked at one version, or neither
+/// is present.
 fn gungraun_pair(runner: Option<&str>, library: &[String]) -> Result<(), String> {
     match (runner, library) {
-        (None, []) => Ok(()),
-        (Some(runner), [only]) if runner == only => Ok(()),
-        (Some(runner), []) => Err(format!(
-            "tools.toml pins gungraun-runner {runner}, but no gungraun library is in Cargo.lock"
-        )),
+        (None, []) | (Some("locked:gungraun"), [_]) => Ok(()),
         (None, _) => Err(format!(
             "Cargo.lock has gungraun {}, but tools.toml has no gungraun-runner",
             library.join(", ")
         )),
-        (Some(runner), _) => Err(format!(
-            "tools.toml pins gungraun-runner {runner}, but Cargo.lock has gungraun {}",
+        (Some(runner), _) if runner != "locked:gungraun" => Err(format!(
+            "tools.toml has gungraun-runner = {runner:?}, but it must be \"locked:gungraun\", \
+             so that the runner moves with the library"
+        )),
+        (Some(_), []) => Err("tools.toml takes gungraun-runner's version from gungraun, \
+             but no gungraun library is in Cargo.lock"
+            .to_owned()),
+        (Some(_), _) => Err(format!(
+            "tools.toml takes gungraun-runner's version from gungraun, \
+             but Cargo.lock has gungraun {}",
             library.join(", ")
         )),
     }
@@ -845,17 +970,18 @@ fn gungraun_runner_and_library_agree() {
 fn the_gungraun_check_fails_on_every_mismatch() {
     let v = |s: &str| vec![s.to_owned()];
     assert!(gungraun_pair(None, &[]).is_ok());
-    assert!(gungraun_pair(Some("0.20.0"), &v("0.20.0")).is_ok());
+    assert!(gungraun_pair(Some("locked:gungraun"), &v("0.20.1")).is_ok());
     for (runner, library, expected) in [
+        (Some("0.20.0"), v("0.20.0"), "must be \"locked:gungraun\""),
         (
-            Some("0.20.0"),
-            v("0.20.1"),
-            "Cargo.lock has gungraun 0.20.1",
+            Some("locked:gungraun-macros"),
+            v("0.20.0"),
+            "must be \"locked:gungraun\"",
         ),
-        (Some("0.20.0"), vec![], "no gungraun library"),
+        (Some("locked:gungraun"), vec![], "no gungraun library"),
         (None, v("0.20.0"), "no gungraun-runner"),
         (
-            Some("0.20.0"),
+            Some("locked:gungraun"),
             vec!["0.20.0".into(), "0.19.0".into()],
             "0.20.0, 0.19.0",
         ),

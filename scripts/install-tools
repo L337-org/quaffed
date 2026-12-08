@@ -7,8 +7,10 @@
 #   scripts/install-tools --list     print the manifest as parsed: section, name, value
 #
 # Local runs and CI both install through this script, so the version comes from tools.toml and
-# nowhere else.  Cargo tools go wherever `cargo install` puts them, which is CARGO_INSTALL_ROOT
-# when that is set; CI sets it to a directory it caches.  architecture/tools.md has the
+# nowhere else.  A [cargo-install] value of locked:CRATE is the version Cargo.lock has for CRATE,
+# for a tool that must match a library exactly; --list prints that version, not the marker.
+# Cargo tools go wherever `cargo install` puts them, which is CARGO_INSTALL_ROOT when that is
+# set; CI sets it to a directory it caches.  architecture/tools.md has the
 # reasoning and the checklist for adding a tool.
 #
 # Every failure stops the script, naming the tool and version, because a job that carried on
@@ -18,10 +20,39 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 manifest="$root/tools.toml"
+lock="$root/Cargo.lock"
 
 die() {
     printf 'install-tools: %s\n' "$*" >&2
     exit 1
+}
+
+# Print the one version Cargo.lock records for CRATE, or stop, naming the manifest line WHERE
+# that asked for it.  Every [[package]] entry starts with its name and then its version.
+locked_version() {
+    local crate="$1" where="$2" line current="" found="" count=0
+    [[ -n "$crate" ]] || die "$where: locked: names no crate to take the version from"
+    [[ -f "$lock" ]] || die "$where: the version of crate \"$crate\" comes from $lock, which does not exist"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in
+            '[[package]]') current="" ;;
+            'name = "'*'"')
+                current="${line#name = \"}"
+                current="${current%\"}"
+                ;;
+            'version = "'*'"')
+                if [[ "$current" == "$crate" ]]; then
+                    line="${line#version = \"}"
+                    found="${found:+$found, }${line%\"}"
+                    count=$((count + 1))
+                fi
+                ;;
+        esac
+    done <"$lock"
+    [[ $count -gt 0 ]] || die "$where: the version of crate \"$crate\" comes from $lock, which has no \"$crate\""
+    [[ $count -eq 1 ]] ||
+        die "$where: the version of crate \"$crate\" comes from $lock, which has $count versions of it ($found), so the one to match is ambiguous"
+    printf '%s' "$found"
 }
 
 # Parallel arrays, in manifest order: section, name, value.
@@ -48,9 +79,13 @@ parse_manifest() {
             esac
         elif [[ "$line" =~ $entry ]]; then
             [[ -n "$section" ]] || die "$manifest:$lineno: entry before any section: $line"
+            local name="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}"
+            if [[ "$section" == cargo-install && "$value" == locked:* ]]; then
+                value="$(locked_version "${value#locked:}" "$manifest:$lineno")" || exit 1
+            fi
             sections+=("$section")
-            names+=("${BASH_REMATCH[1]}")
-            values+=("${BASH_REMATCH[2]}")
+            names+=("$name")
+            values+=("$value")
         else
             die "$manifest:$lineno: not a section header or a name = \"value\" line: $line"
         fi

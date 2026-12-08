@@ -2,11 +2,13 @@ name: 'Install verification tools'
 description: 'Install tools pinned in tools.toml through scripts/install-tools, with the cargo-installed ones cached.'
 
 # A job that needs a tool installs it with this action and nothing else, so the version comes from
-# tools.toml.  Cargo tools build from source, so they are installed
-# into a directory of their own and cached; the key carries a hash of tools.toml, so a changed pin
-# misses the cache and builds.  The prefix restore lets an unchanged tool come back from an older
-# entry, and `cargo install` skips a crate already installed at the pinned version.  Nightly
-# toolchains are not cached: rustup installs one quickly.
+# tools.toml.  Cargo tools build from source, so they are installed into a directory of their own
+# and cached; the key carries a hash of the versions as the script lists them, a version taken
+# from Cargo.lock included, so a changed pin misses the cache and builds.  A hash of tools.toml
+# alone would not change when Cargo.lock moves such a version.  The prefix restore lets an
+# unchanged tool come back from an older entry, and `cargo install` skips a crate already
+# installed at the pinned version.  Nightly toolchains are not cached: rustup installs one
+# quickly.
 inputs:
   tools:
     description: 'Arguments for scripts/install-tools: names from tools.toml, or --cargo, or --all.'
@@ -15,11 +17,21 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Read the versions to install
+      id: versions
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      # Into a variable first, so a failing --list fails the step under bash -e.  shasum rather
+      # than sha256sum, which macOS does not have.
+      run: |
+        listed="$(scripts/install-tools --list)"
+        echo "hash=$(printf '%s\n' "$listed" | shasum -a 256 | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
     - name: Restore the installed tools
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.quaffed-tools
-        key: quaffed-tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools.toml') }}-${{ inputs.tools }}
+        key: quaffed-tools-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.hash }}-${{ inputs.tools }}
         restore-keys: |
           quaffed-tools-${{ runner.os }}-${{ runner.arch }}-
 
