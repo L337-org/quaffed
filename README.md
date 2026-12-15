@@ -9,11 +9,35 @@ The binary is `quaff`, so you quaff a file, or quaff every file in a repository.
 
 ## Status
 
-**Pre-release.**
+**Pre-release.**  Until 1.0 every release is a pre-release, and its version says how far along
+it is.  Each stage runs from its version until the next stage's:
+
+| Version | Stage | Meaning |
+|---|---|---|
+| 0.1.x | MVP | A proof of concept, to show whether the project has value. |
+| 0.5.x | Alpha | A usable subset of the features. |
+| 0.9.x | Beta | Fully featured, but still work in progress. |
+| 1.0.0 | Release | The first release meant to be safe in production. |
 
 ## Installing
 
-Packages are attached to each [GitHub release](https://github.com/L337-org/quaffed/releases).
+On Debian or Ubuntu, amd64 or arm64, from the L337-org APT repository.  It has a main
+repository for full releases and a testing repository for pre-releases, which is where every
+release before 1.0 is.  Add both:
+
+```bash
+curl -fsSL https://apt.l337.org/l337-apt.gpg | sudo tee /usr/share/keyrings/l337-apt.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/l337-apt.gpg] https://apt.l337.org/ ./" | sudo tee /etc/apt/sources.list.d/l337-apt.list
+echo "deb [signed-by=/usr/share/keyrings/l337-apt.gpg] https://apt.l337.org/testing/ ./" | sudo tee /etc/apt/sources.list.d/l337-apt-testing.list
+sudo apt update
+sudo apt install quaffed
+```
+
+`sudo apt upgrade` then takes the newest release in either: pre-releases from the testing
+repository, full releases from the main one.  Removing the testing line once you are on
+1.0 or later stops further pre-releases.
+
+Packages are also attached to each [GitHub release](https://github.com/L337-org/quaffed/releases).
 
 ## Building from source
 

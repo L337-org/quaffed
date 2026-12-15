@@ -1,7 +1,9 @@
 # The Linux package and releasing
 
-A release ships a `.deb` for `amd64` and `arm64`, attached to a GitHub release and in no APT
-repository.
+A release ships a `.deb` for `amd64` and `arm64`, attached to a GitHub release.  The
+organisation's APT aggregator, `L337-org/apt`, publishes them from there, keeping a release
+marked pre-release out of its main repository; its README says where each goes and when.
+Nothing here pushes to it.
 
 ## What is in the package
 
@@ -119,7 +121,10 @@ does.
 
 1. The workspace version is already the release's, bumped when its work started.  Merge to `main`.
 2. Draft a release on GitHub with tag `v<version>` on `main`'s commit, **mark it as a pre-release**,
-   and write the notes by hand on top of the generated ones.
+   and write the notes by hand on top of the generated ones.  Preflight refuses a 0.x release
+   that is not marked, and the mark is what keeps its packages out of the APT main repository,
+   which every user has.  The tag carries no stage suffix: the version shows the stage, as
+   the README's _Status_ says.
 3. Publish it, then watch the Release workflow to the end: the first run after a change to it is
    the test of that change.
 4. If a job failed, read why and use **Re-run failed jobs**, which attaches the packages already
