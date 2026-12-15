@@ -12,5 +12,5 @@ exit_code: 9
 
 ----- stderr -----
 quaff: refused: the edit would leave 1 file that parses unparseable, so nothing was written:
-  "fine.py": line 2, column 5: Expected an expression; changed by the replace at -e expression 1, at character 1
+  "fine.py": line 1, column 9: Expected `)`, found newline; changed by the replace at -e expression 1, at character 1
 Change the replacement so that the file still parses, or leave it out of the statement: with `in`, with `where not FILE matches`, such as where not FILE matches "fine.py", or with a narrower scope on the command line
