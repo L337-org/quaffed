@@ -30,7 +30,7 @@ mimalloc = "=0.1.52"
 
 [dependencies]
 ignore = "=0.4.35"
-memchr = "=2.8.3"
+memchr = "=2.8.4"
 quaffed-encoding = { path = "../encoding" }
 quaffed-python = { path = "../python" }
 quaffed-representation = { path = "../representation" }
