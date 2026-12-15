@@ -14,4 +14,4 @@ publish = false
 workspace = true
 
 [dependencies]
-memchr = "=2.8.3"
+memchr = "=2.8.4"
