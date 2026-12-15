@@ -3,7 +3,11 @@
 A release ships a `.deb` for `amd64` and `arm64`, attached to a GitHub release.  The
 organisation's APT aggregator, `L337-org/apt`, publishes them from there, keeping a release
 marked pre-release out of its main repository; its README says where each goes and when.
-Nothing here pushes to it.
+Nothing here pushes to it.  Once the packages are attached, the release workflow starts the
+aggregator through the shared attach action's dispatch inputs, with the `APT_PUBLISH_APP_ID` and
+`APT_PUBLISH_PRIVATE_KEY` secrets; the action mints a token for `L337-org/apt` alone with
+`actions: write` alone, which can start its workflow but not push.
+`crates/quaffed/tests/release_workflow.rs` holds the inputs.
 
 ## What is in the package
 
@@ -126,9 +130,10 @@ does.
    which every user has.  The tag carries no stage suffix: the version shows the stage, as
    the README's _Status_ says.
 3. Publish it, then watch the Release workflow to the end: the first run after a change to it is
-   the test of that change.
+   the test of that change.  Its attach step ends by starting the APT aggregator and logs the
+   aggregator run's link.
 4. If a job failed, read why and use **Re-run failed jobs**, which attaches the packages already
-   built; **Re-run all jobs** builds them again, and after a runner-image update can build
+   built, and starts the aggregator again if that was what failed; **Re-run all jobs** builds them again, and after a runner-image update can build
    different bytes.  Preflight reads the pre-release flag from the release itself.  If
    the cause is a defect in what was built, fix it and release a new version.
 
