@@ -89,12 +89,20 @@ jobs:
           done
 
       # Both architectures by name, so one that did not build fails rather than going unnoticed.
+      # Once they are attached, the action starts L337-org/apt's aggregator, which publishes
+      # them, rather than leaving the release to its schedule; the action's README says what
+      # token it uses.  The packages come from the build job's artifacts, so
+      # re-running this job alone after a failed start attaches nothing new and tries again.
       - name: Attach each package to the release
         uses: L337-org/github-workflows/actions/release-attach@v2
         with:
           files: >-
             dist/quaffed_${{ needs.preflight.outputs.version }}_amd64.deb
             dist/quaffed_${{ needs.preflight.outputs.version }}_arm64.deb
+          dispatch-repository: L337-org/apt
+          dispatch-workflow: aggregate.yaml
+          dispatch-app-id: ${{ secrets.APT_PUBLISH_APP_ID }}
+          dispatch-private-key: ${{ secrets.APT_PUBLISH_PRIVATE_KEY }}
 
   # A job killed by its timeout ends as cancelled, which raises no failure notification, so a
   # release that never finished fails the run here instead.
