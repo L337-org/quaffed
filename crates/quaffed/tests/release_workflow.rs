@@ -61,8 +61,8 @@ fn the_attach_step_starts_the_apt_aggregator_with_the_app_secrets() {
         [
             "dispatch-repository: L337-org/apt",
             "dispatch-workflow: aggregate.yaml",
-            "dispatch-app-id: ${{ secrets.APT_PUBLISH_APP_ID }}",
-            "dispatch-private-key: ${{ secrets.APT_PUBLISH_PRIVATE_KEY }}",
+            "dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}",
+            "dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}",
         ],
         "release.yaml's attach step must pass all four dispatch inputs"
     );

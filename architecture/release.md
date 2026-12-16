@@ -4,8 +4,8 @@ A release ships a `.deb` for `amd64` and `arm64`, attached to a GitHub release. 
 organisation's APT aggregator, `L337-org/apt`, publishes them from there, keeping a release
 marked pre-release out of its main repository; its README says where each goes and when.
 Nothing here pushes to it.  Once the packages are attached, the release workflow starts the
-aggregator through the shared attach action's dispatch inputs, with the `APT_PUBLISH_APP_ID` and
-`APT_PUBLISH_PRIVATE_KEY` secrets; that action's README says what token it uses.
+aggregator through the shared attach action's dispatch inputs, with the organisation's
+publishing App's secrets; that action's README says what token it uses.
 `crates/quaffed/tests/release_workflow.rs` holds the inputs.
 
 ## What is in the package
