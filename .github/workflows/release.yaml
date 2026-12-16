@@ -101,8 +101,8 @@ jobs:
             dist/quaffed_${{ needs.preflight.outputs.version }}_arm64.deb
           dispatch-repository: L337-org/apt
           dispatch-workflow: aggregate.yaml
-          dispatch-app-id: ${{ secrets.APT_PUBLISH_APP_ID }}
-          dispatch-private-key: ${{ secrets.APT_PUBLISH_PRIVATE_KEY }}
+          dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}
+          dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}
 
   # A job killed by its timeout ends as cancelled, which raises no failure notification, so a
   # release that never finished fails the run here instead.
