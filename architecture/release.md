@@ -134,8 +134,9 @@ the step.
 
 **`packaging/check-quaff` is what every package's test asks of the `quaff` it installed**: that it
 is the one on `PATH`, prints its help and its version, refuses a debug-only option as unknown (the
-pausing section of `testing.md`), and answers searches whose results are known, so a binary that
-runs but answers wrongly fails.  A check that holds for any package belongs there.
+pausing section of `testing.md`), answers searches whose results are known, so a binary that
+runs but answers wrongly fails, and makes an edit, then refuses one whose assertion fails without
+changing the file, which runs each platform's own way of writing.  A check that holds for any package belongs there.
 
 **The target distributions are the Dockerfiles in `packaging/deb/install-test/`**, each a single
 `FROM` pinned by digest; Dependabot refreshes the digest and never proposes another release.  For

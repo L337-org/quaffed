@@ -127,14 +127,30 @@ Each workflow's header says what it does.  `premerge.yaml` runs on every pull re
 `record-measurements.yaml`, `catch-up-measurements.yaml`) and `testing.md` (`coverage.yaml`,
 `random-properties.yaml`).
 
-**Every job must be a required status check.**  Adding, renaming or removing one updates the branch
-ruleset in the same change, or the branch waits on a check that never reports, or a new job gates
-nothing.  The exceptions:
+**Every job must be a required status check on `main`.**  Adding, renaming or removing one updates
+the `main` ruleset in the same change, or the branch waits on a check that never reports, or a new
+job gates nothing.  The `feature/*` and `release/*` rulesets require a subset, which leaves out
+every macOS job.  The exceptions on `main`:
 
 - the review, which is advisory and does not approve the pull request;
 - `Announce to Slack`, which runs only when a pull request opens, so never reports on a later push;
 - the two `Benchmarks` jobs, whose alerts and refusals are for the reviewer to weigh
   (`performance.md`, under the benchmarks).
+
+### macOS on other branches
+
+macOS runners are scarce, so a pull request into another branch than `main` runs the package
+workflow's macOS archive jobs but not `Test (macos-latest)`, which the `Test` job's matrix leaves
+out.  The archive's test runs the shipped binary's searches and edits (`release.md`), so
+`write.rs`'s macOS code is still exercised there; the full suite on macOS runs on every pull
+request into `main` and every push to it.  To run it on a branch before that:
+
+```bash
+gh workflow run premerge.yaml --ref <branch>
+```
+
+or **Run workflow** on the workflow's page.  Its result is tied to the branch's head commit, so it
+shows on a pull request at that commit.
 
 ### Failed runs are posted to Slack
 

@@ -85,4 +85,20 @@ cat "$work/stderr.txt"
 grep -q 'expected exactly 3 matches of "connect", found 2' "$work/stderr.txt" ||
     fail "the failure did not say what was expected and what was found"
 
+# Writing is where each platform's code differs most: how a file is replaced and flushed to disk.
+step "editing a file"
+quaff -e 'replace string "connect" with "link" expect 2' 2>"$work/stderr.txt"
+cat "$work/stderr.txt"
+printf 'def link(self):\n    return link\n' >"$work/expected.py"
+cmp "$work/expected.py" app.py || fail "app.py is not what the edit should have written: $(cat app.py)"
+
+# A failed assertion must leave the file exactly as it was.
+step "checking a failed edit writes nothing"
+status=0
+quaff -e 'replace string "link" with "x" expect 3' >/dev/null 2>"$work/stderr.txt" || status=$?
+cat "$work/stderr.txt"
+[[ $status -eq 2 ]] || fail "exit status was $status"
+grep -q 'nothing was written' "$work/stderr.txt" || fail "the failure did not say that nothing was written"
+cmp "$work/expected.py" app.py || fail "app.py changed: $(cat app.py)"
+
 printf '\ncheck: passed\n'

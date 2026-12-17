@@ -206,11 +206,14 @@ jobs:
   test:
     name: Test
     # macOS and Linux are the first targets; Windows joins this matrix when it becomes one.
+    # macOS runners are scarce, so a pull request into another branch than main tests on Linux
+    # alone; the package workflow's macOS archive jobs still build and run quaff there.  Every
+    # pull request into main, every push to main, and a run started by hand test on both.
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || github.base_ref == 'main') && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     # Proptest's seed is fixed for the whole job, since the snapshot step runs the suite again, so
     # a pull request's verdict depends on its change and not on which cases a run drew.  Fresh
