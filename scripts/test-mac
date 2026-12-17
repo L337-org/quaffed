@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Unpack a built macOS archive and run the quaff in it, on this Mac.
+#
+#   scripts/test-mac ARCHIVE
+#
+# ARCHIVE is a quaffed-<version>-macos-<arch>.tar.gz, as scripts/build-mac prints.  Checks what
+# the archive holds, that the binary has every architecture its name says, is signed, and links
+# only what every Mac has, and then runs it.  Only this Mac's own architecture is run, so CI runs
+# this on a Mac of each.  The full output is kept beside the archive as
+# <archive>.check-<architecture>.txt, passed or failed, and so is the directory each run unpacks
+# into, <archive>.check-<architecture>.XXXXXX, new every time.
+#
+# The macOS archive's test section of architecture/release.md has the reasoning.
+#
+# Needs: Xcode's command line tools.
+
+set -euo pipefail
+
+die() {
+    printf 'test-mac: %s\n' "$*" >&2
+    exit 1
+}
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+[[ $# -eq 1 ]] || die "usage: scripts/test-mac ARCHIVE"
+[[ -f "$1" ]] || die "no archive at '$1': build one with scripts/build-mac first"
+archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+name="$(basename "$archive" .tar.gz)"
+arch="${name##*-macos-}"
+version="${name#quaffed-}"
+version="${version%-macos-*}"
+[[ "$archive" == *.tar.gz && "$name" == "quaffed-$version-macos-$arch" && -n "$version" ]] ||
+    die "'$(basename "$archive")' is not named quaffed-<version>-macos-<arch>.tar.gz, as scripts/build-mac names an archive"
+host="$(uname -m)"
+case "$arch" in
+    universal) expected="arm64 x86_64" ;;
+    arm64 | x86_64) expected="$arch" ;;
+    *) die "'$name' names an unknown architecture '$arch'; use universal, arm64 or x86_64" ;;
+esac
+[[ " $expected " == *" $host "* ]] || die "'$name' is for $arch and this Mac is $host; test it on its own"
+
+step() {
+    current="$*"
+    printf '\ncheck: %s\n' "$current"
+}
+
+fail() {
+    printf '\ncheck: FAILED at: %s: %s\n' "$current" "$*"
+    exit 1
+}
+
+# Every command that can fail says so itself: bash ignores set -e in a function whose status is
+# tested, as this one's is.
+check() {
+    step "describing this Mac"
+    sw_vers || fail "sw_vers failed"
+    printf '%s\n' "$host"
+
+    step "unpacking $name.tar.gz"
+    tar -xzf "$archive" -C "$work" || fail "tar could not unpack it"
+    found="$(cd "$work" && find . -type f | LC_ALL=C sort | tr '\n' ' ')"
+    wanted="./$name/LICENSE ./$name/LICENSE-APACHE ./$name/copyright ./$name/quaff "
+    [[ "$found" == "$wanted" ]] || fail "expected $wanted but it holds $found"
+    quaff="$work/$name/quaff"
+
+    step "checking the architectures are $expected"
+    archs="$(lipo -archs "$quaff")" || fail "lipo could not read quaff"
+    sorted="$(printf '%s' "$archs" | tr ' ' '\n' | LC_ALL=C sort | xargs)"
+    [[ "$sorted" == "$expected" ]] || fail "quaff holds $archs"
+
+    # Anything else would be on the Mac that built it and missing from another.
+    step "checking quaff links only the system's libraries"
+    for each in $expected; do
+        libraries="$(otool -arch "$each" -L "$quaff")" || fail "otool could not read the $each half"
+        printf '%s\n' "$libraries"
+        linked="$(printf '%s\n' "$libraries" | awk '/compatibility version/ { print $1 }')"
+        [[ -n "$linked" ]] || fail "otool listed no library for the $each half, so nothing was checked"
+        others="$(printf '%s\n' "$linked" | grep -Ev '^(/usr/lib/|/System/Library/)' || true)"
+        [[ -z "$others" ]] || fail "the $each half links $others"
+    done
+
+    step "checking the signature"
+    codesign --verify --strict --all-architectures --verbose=2 "$quaff" 2>&1 ||
+        fail "codesign does not accept it"
+
+    # The version without its development suffix is what the binary reports.
+    mkdir "$work/run" || fail "could not make $work/run"
+    PATH="$work/$name:$PATH" bash "$root/packaging/check-quaff" \
+        "${version%%-*}" "$quaff" "$root" "$work/run"
+}
+
+log="$(dirname "$archive")/$name.check-$host.txt"
+work="$(mktemp -d "$(dirname "$archive")/$name.check-$host.XXXXXX")"
+printf 'test-mac: %s on %s\n' "$(basename "$archive")" "$host" >&2
+status=0
+(check) >"$log" 2>&1 || status=$?
+if [[ $status -ne 0 ]]; then
+    printf 'test-mac: FAILED, exit %s; the last of %s:\n' "$status" "$log" >&2
+    tail -15 "$log" | sed 's/^/    /' >&2
+    exit 1
+fi
+printf 'test-mac: %s passed on %s\n' "$(basename "$archive")" "$host" >&2

@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "quaffed"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ignore",
  "insta",
@@ -690,14 +690,14 @@ dependencies = [
 
 [[package]]
 name = "quaffed-encoding"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "memchr",
 ]
 
 [[package]]
 name = "quaffed-python"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "gungraun",
  "proptest",
@@ -711,11 +711,11 @@ dependencies = [
 
 [[package]]
 name = "quaffed-representation"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "quaffed-script"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "proptest",
  "quaffed-representation",
@@ -723,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "quaffed-syntax"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "insta",
  "proptest",

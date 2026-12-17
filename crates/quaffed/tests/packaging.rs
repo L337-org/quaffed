@@ -1,19 +1,26 @@
-//! The Linux package's copyright file has a paragraph for every crate linked into its binary.
+//! The packages' copyright file has a paragraph for every crate linked into their binaries.
 //!
-//! The package ships a static binary, so every crate it links is distributed with it, and the
-//! permissive licences most of them use require their notices to go along.  The paragraphs in
-//! `packaging/deb/copyright` are written by hand, so this test reads the binary's real dependency
-//! graph for each packaged target and fails naming any crate no paragraph covers.  A crate is
-//! matched by name alone, so a new version of a crate already there needs no change to the file,
-//! and a new crate does.  It also checks the attribution of the codec tables, which are data in
-//! the source tree rather than a crate, against the `CPython` release they were generated from.
+//! Every package ships a binary with its crates linked into it, so they are distributed with it,
+//! and the permissive licences most of them use require their notices to go along.  The paragraphs
+//! in `packaging/deb/copyright` are written by hand, so this test reads the binary's real
+//! dependency graph for each packaged target and fails naming any crate no paragraph covers.  A
+//! crate is matched by name alone, so a new version of a crate already there needs no change to
+//! the file, and a new crate does.  It also checks the attribution of the codec tables, which are
+//! data in the source tree rather than a crate, against the `CPython` release they were generated
+//! from.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The targets the Linux package is built for, as `scripts/build-deb` names them.
-const PACKAGED_TARGETS: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
+/// The targets the packages are built for, as `scripts/build-deb` and `scripts/build-mac` name
+/// them.
+const PACKAGED_TARGETS: [&str; 4] = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+];
 
 fn workspace_root() -> PathBuf {
     // CARGO_MANIFEST_DIR is crates/quaffed; the workspace root is two levels up.
@@ -179,8 +186,8 @@ fn the_package_copyright_file_has_a_paragraph_for_every_linked_crate() {
             }
         }
     }
-    // mimalloc is linked into both packaged targets, so a graph with nothing in it means the
-    // query is broken rather than the binary dependency-free.
+    // Every packaged target links some crate, so a graph with nothing in it means the query is
+    // broken rather than the binary dependency-free.
     assert!(
         checked > 0,
         "cargo tree listed no linked crate for any packaged target, so nothing was checked"

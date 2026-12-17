@@ -39,6 +39,19 @@ repository, full releases from the main one.  Removing the testing line once you
 
 Packages are also attached to each [GitHub release](https://github.com/L337-org/quaffed/releases).
 
+On macOS, Intel or Apple silicon, releases from 0.1.2 have an archive attached,
+`quaffed-<version>-macos-universal.tar.gz`, holding `quaff` and its licences.  Fetch it with
+`curl` and put `quaff` somewhere on your `PATH`:
+
+```bash
+version=X.Y.Z   # the release you want
+curl -fsSL "https://github.com/L337-org/quaffed/releases/download/v$version/quaffed-$version-macos-universal.tar.gz" | tar -xz
+sudo install -d /usr/local/bin
+sudo install "quaffed-$version-macos-universal/quaff" /usr/local/bin/quaff
+```
+
+It is not notarised by Apple, so macOS may refuse to open a copy downloaded with a browser.
+
 ## Building from source
 
 With a Rust toolchain installed (the version is pinned in `rust-toolchain.toml`, which rustup

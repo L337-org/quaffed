@@ -37,53 +37,9 @@ step "checking the installed version is $version"
 installed="$(dpkg-query -W -f '${Version}' quaffed)"
 [[ "$installed" == "$version" ]] || fail "dpkg reports version '$installed'"
 
-step "checking quaff is /usr/bin/quaff"
-found="$(command -v quaff)" || fail "quaff is not on PATH"
-[[ "$found" == /usr/bin/quaff ]] || fail "quaff resolves to '$found'"
-
-step "running quaff --help"
-help="$(quaff --help)"
-printf '%s\n' "$help" | sed -n 1,5p
-[[ -n "$help" ]] || fail "quaff --help printed nothing on standard output"
-
-# Options for tests that only a debug build has, which the shipped build must refuse as unknown.
-step "checking a debug-only option is refused"
-status=0
-quaff --debug-pause-before-write /tmp/pause TODO >/dev/null 2>/tmp/stderr.txt || status=$?
-cat /tmp/stderr.txt
-[[ $status -eq 3 ]] || fail "exit status was $status"
-grep -q 'unknown option "--debug-pause-before-write"' /tmp/stderr.txt ||
-    fail "the option was not refused as unknown"
-
-# A real repository: the checkout this package was built from.  Every source file under crates/
-# opens with this header, and a test in the ordinary run enforces it, so the assertion holds on
-# any commit that passes CI.
-step "searching the quaffed checkout"
-cd /src
-quaff -e 'find "SPDX-License-Identifier: GPL-3.0-or-later" expect at least 1' crates >/tmp/search.txt
-printf '%s matching lines, the first:\n' "$(wc -l </tmp/search.txt)"
-head -3 /tmp/search.txt
-
-# A project whose exact answer is known, so a binary that runs but answers wrongly fails too.
-# The .git directory makes it a project root, as a clone would be.
-step "searching a project with a known answer"
-mkdir -p /tmp/project/.git
-printf 'def connect(self):\n    return connect\n' >/tmp/project/app.py
-cd /tmp/project
-output="$(quaff -e 'find "connect" expect 2')"
-expected='app.py:1:5-1:11: connect
-app.py:2:12-2:18: connect'
-[[ "$output" == "$expected" ]] || fail "expected:
-$expected
-but quaff printed:
-$output"
-
-step "checking a failed assertion exits 2"
-status=0
-quaff -e 'find "connect" expect 3' >/dev/null 2>/tmp/stderr.txt || status=$?
-cat /tmp/stderr.txt
-[[ $status -eq 2 ]] || fail "exit status was $status"
-grep -q 'expected exactly 3 matches of "connect", found 2' /tmp/stderr.txt ||
-    fail "the failure did not say what was expected and what was found"
-
-printf '\ncheck: passed\n'
+# What an installed quaff does is checked the same way for every package.  The version without its
+# development suffix is what the binary reports.  exec, so a failure there is reported once, by
+# the script that found it.
+step "checking what the installed quaff does"
+mkdir /tmp/check
+exec bash /src/packaging/check-quaff "${version%%~*}" /usr/bin/quaff /src /tmp/check

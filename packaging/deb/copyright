@@ -2,10 +2,14 @@ Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: quaffed
 Upstream-Contact: Gavin Lucas <Gavin@L337.org>
 Source: https://github.com/L337-org/quaffed
-Comment: usr/bin/quaff is a statically linked binary, so it contains every
- crate it is built from as well as quaffed itself.  quaffed is the first
- paragraph below; each paragraph after it is a part of the binary that came
- from elsewhere, with that part's own copyright holders and licence.
+Comment: This file covers quaff as the Linux package and the macOS archive
+ ship it.  The musl C library and mimalloc are in the Linux package's binary
+ alone.
+ .
+ quaff contains every crate it is built from, linked into it, as well as
+ quaffed itself.  quaffed is the first paragraph below; each paragraph after
+ it is a part of the binary that came from elsewhere, with that part's own
+ copyright holders and licence.
  .
  The binary is built from crates rather than from files in quaffed's source,
  so a paragraph for a crate names it as crates.io/NAME/* and one for a part of
@@ -314,7 +318,8 @@ License: GPL-3+
  details.
  .
  On Debian systems, the complete text of the GNU General Public License
- version 3 can be found in /usr/share/common-licenses/GPL-3.
+ version 3 can be found in /usr/share/common-licenses/GPL-3.  In the macOS
+ archive it is the file LICENSE.
 
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -337,7 +342,8 @@ License: Expat
 
 License: Apache-2.0
  On Debian systems, the complete text of the Apache License, Version 2.0 can
- be found in /usr/share/common-licenses/Apache-2.0.
+ be found in /usr/share/common-licenses/Apache-2.0.  In the macOS archive it
+ is the file LICENSE-APACHE.
 
 License: PSF-2.0
  PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2

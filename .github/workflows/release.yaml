@@ -3,8 +3,8 @@ permissions:
   contents: read
 
 # Publishing a release on GitHub is the one human action that ships quaffed: this workflow then
-# builds the Linux packages at the release's commit, attaches them, and checks the release
-# serves them.  Pushing a tag ships nothing.  architecture/release.md has the release checklist
+# builds the Linux packages and the macOS archive at the release's commit, attaches them, and
+# checks the release serves them.  Pushing a tag ships nothing.  architecture/release.md has the release checklist
 # and the reasoning; nothing else publishes a package.
 on:
   release:
@@ -54,23 +54,31 @@ jobs:
 
   publish:
     name: Attach the packages
-    # Waits on every architecture: a build that failed for either attaches nothing.
+    # Waits on every package: a build or a test that failed for any attaches nothing.
     needs: [preflight, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - name: Fetch the built packages
+      - name: Fetch the built Linux packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: deb-*
           merge-multiple: true
           path: dist
 
+      - name: Fetch the built macOS archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-universal
+          path: dist
+
       # The shared action reads each package back from the release and compares it with the
-      # build, but not what the package says it is, so that is checked here, before attaching.
-      - name: Each package names quaffed, the release's version and its architecture
+      # build, but not what the package says it is, so that is checked here, before attaching.  The
+      # macOS archive says what it is only in its name, which the attach step asks for, and
+      # scripts/test-mac has checked the version its quaff reports.
+      - name: Each Linux package names quaffed, the release's version and its architecture
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
@@ -88,7 +96,7 @@ jobs:
             echo "$name: $fields"
           done
 
-      # Both architectures by name, so one that did not build fails rather than going unnoticed.
+      # Every file by name, so one that did not build fails rather than going unnoticed.
       # Once they are attached, the action starts L337-org/apt's aggregator, which publishes
       # them, rather than leaving the release to its schedule; the action's README says what
       # token it uses.  The packages come from the build job's artifacts, so
@@ -99,6 +107,7 @@ jobs:
           files: >-
             dist/quaffed_${{ needs.preflight.outputs.version }}_amd64.deb
             dist/quaffed_${{ needs.preflight.outputs.version }}_arm64.deb
+            dist/quaffed-${{ needs.preflight.outputs.version }}-macos-universal.tar.gz
           dispatch-repository: L337-org/apt
           dispatch-workflow: aggregate.yaml
           dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}

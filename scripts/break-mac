@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Make a deliberately broken copy of a macOS archive, to show that scripts/test-mac fails on it.
+#
+#   scripts/break-mac ARCHIVE one-architecture|failing-binary DIRECTORY
+#
+# one-architecture  a universal archive whose quaff has lost the other architecture, so it runs
+#                   on this Mac and not on the rest.
+# failing-binary    its quaff has both architectures and exits 1 without doing anything.
+#
+# The copy keeps the original's file name, which is where test-mac reads what to expect, and is
+# written into DIRECTORY, which must not be the original's, with the files it is packed from
+# beside it.  Prints the copy's path on standard output, and nothing else there.  The macOS
+# archive's test section of architecture/release.md has where this is run.
+#
+# Needs: Xcode's command line tools.
+
+set -euo pipefail
+
+die() {
+    printf 'break-mac: %s\n' "$*" >&2
+    exit 1
+}
+
+[[ $# -eq 3 ]] || die "usage: scripts/break-mac ARCHIVE one-architecture|failing-binary DIRECTORY"
+archive="$1"
+kind="$2"
+out="$3"
+[[ -f "$archive" ]] || die "no archive at '$archive'"
+name="$(basename "$archive" .tar.gz)"
+[[ "$name" == *-macos-universal ]] || die "'$name' is not a universal archive, which is what both breakages start from"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+[[ "$out" != "$(cd "$(dirname "$archive")" && pwd)" ]] ||
+    die "'$out' holds the original archive; write the broken copy somewhere else"
+
+tar -xzf "$archive" -C "$out"
+quaff="$out/$name/quaff"
+case "$kind" in
+    one-architecture) lipo "$quaff" -thin "$(uname -m)" -output "$quaff" ;;
+    failing-binary)
+        # A file rather than standard input, which cc reads once and then finds empty for the
+        # second architecture.
+        printf '#include <stdio.h>\nint main(void) { fputs("quaff: deliberately broken by scripts/break-mac\\n", stderr); return 1; }\n' \
+            >"$out/broken.c"
+        cc -arch arm64 -arch x86_64 "$out/broken.c" -o "$quaff"
+        ;;
+    *) die "unknown breakage '$kind'; use one-architecture or failing-binary" ;;
+esac
+# Signed again, so the copy differs from the original only as broken.
+codesign --force --sign - --identifier quaff "$quaff" >&2
+tar -C "$out" --no-mac-metadata -czf "$out/$name.tar.gz" "$name"
+printf '%s\n' "$out/$name.tar.gz"

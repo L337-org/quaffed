@@ -2,12 +2,14 @@ name: 'Package'
 permissions:
   contents: read
 
-# The Linux package, for both architectures, each built by scripts/build-deb on a runner of its
-# own architecture, then installed into a clean container of each target distribution and run
-# by scripts/test-deb.  It runs on every pull request, so a change that breaks packaging, or a
-# package that does not install or run, fails on the pull request that makes it; and
-# release.yaml calls it at the commit the release names, so the package that ships is built
-# and tested by exactly this.  architecture/release.md has the reasoning.
+# The packages a release ships.  The Linux package, for both architectures, each built by
+# scripts/build-deb on a runner of its own architecture, then installed into a clean container of
+# each target distribution and run by scripts/test-deb.  The macOS archive, one for both
+# architectures, built by scripts/build-mac and then unpacked and run by scripts/test-mac on a Mac
+# of each.  It runs on every pull request, so a change that breaks packaging, or a package that
+# does not install or run, fails on the pull request that makes it; and release.yaml calls it at
+# the commit the release names, so what ships is built and tested by exactly this.
+# architecture/release.md has the reasoning.
 on:
   pull_request:
   workflow_call:
@@ -95,4 +97,105 @@ jobs:
             target/deb/*.lintian.txt
             target/deb/*.install-*.txt
             target/deb/broken-*/*.install-*.txt
+          if-no-files-found: warn
+
+  mac:
+    name: macOS archive
+    runs-on: macos-26
+    # Covers two cold builds with thin LTO, generously.
+    timeout-minutes: 40
+    steps:
+      - name: Check out source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Build the archive
+        run: scripts/build-mac universal
+
+      - name: Keep the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-universal
+          path: target/mac/*.tar.gz
+          if-no-files-found: error
+
+  mac-test:
+    name: macOS archive runs (${{ matrix.arch }})
+    needs: mac
+    strategy:
+      # A failure on one says nothing about the other, so both are always shown.
+      fail-fast: false
+      matrix:
+        # The Intel runner is the older macOS, so the archive is also run on a release before the
+        # one it was built on.
+        include:
+          - arch: arm64
+            runner: macos-26
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Fetch the built archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mac-universal
+          path: target/mac
+
+      # Found rather than named, and exactly one: the version is the build's to know.  The
+      # architecture is checked too, so that a runner label moved to another kind of Mac cannot
+      # leave one architecture untested.
+      - name: Unpack the archive and run quaff
+        id: test
+        run: |
+          if [ "$(uname -m)" != "${{ matrix.arch }}" ]; then
+            echo "::error::${{ matrix.runner }} is $(uname -m), not ${{ matrix.arch }}"
+            exit 1
+          fi
+          archives=(target/mac/*.tar.gz)
+          if [ "${#archives[@]}" -ne 1 ] || [ ! -f "${archives[0]}" ]; then
+            echo "::error::expected one archive in target/mac, found: ${archives[*]}"
+            exit 1
+          fi
+          echo "archive=${archives[0]}" >>"$GITHUB_OUTPUT"
+          scripts/test-mac "${archives[0]}"
+
+      # The guard's own negative test: an archive missing an architecture, and one whose quaff
+      # fails, must each fail test-mac at the step that went wrong.
+      - name: Show the test fails on broken archives
+        run: |
+          check() {
+            kind="$1" expected="$2"
+            broken="$(scripts/break-mac "${{ steps.test.outputs.archive }}" "$kind" "target/mac/broken-$kind")"
+            if scripts/test-mac "$broken"; then
+              echo "::error::test-mac passed an archive broken as $kind"
+              exit 1
+            fi
+            log="${broken%.tar.gz}.check-${{ matrix.arch }}.txt"
+            grep -F "check: FAILED at: $expected" "$log" || {
+              echo "::error::test-mac failed on the $kind archive, but not at '$expected':"
+              tail -20 "$log"
+              exit 1
+            }
+          }
+          check one-architecture "checking the architectures "
+          check failing-binary "running quaff --help"
+
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-test-${{ matrix.arch }}
+          path: |
+            target/mac/*.check-*.txt
+            target/mac/broken-*/*.check-*.txt
           if-no-files-found: warn

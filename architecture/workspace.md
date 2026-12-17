@@ -12,13 +12,19 @@ member's design is in its own note, named in the layout below.
 ├── rust-toolchain.toml
 ├── rustfmt.toml
 ├── tools.toml            # the verification tools' versions; see tools.md
-├── packaging/deb/        # the Linux package's copyright file; see release.md
-│   └── install-test/     # the install test's distributions and in-container check; see release.md
+├── packaging/            # see release.md
+│   ├── check-quaff       # what every package's test asks of an installed quaff
+│   ├── deb/              # the packages' copyright file
+│   │   └── install-test/ # the install test's distributions and in-container check
+│   └── mac/              # the licence text only the macOS archive has to carry
 ├── scripts/
 │   ├── install-tools     # installs from tools.toml; see tools.md
 │   ├── build-deb         # see release.md
 │   ├── test-deb          # installs and runs a package on each target distribution; see release.md
 │   ├── break-deb         # shows test-deb fails on a broken package; see release.md
+│   ├── build-mac         # see release.md
+│   ├── test-mac          # unpacks and runs a macOS archive; see release.md
+│   ├── break-mac         # shows test-mac fails on a broken archive; see release.md
 │   ├── fetch-corpus      # the real-world corpus and the oracle; see corpus.md
 │   ├── check-synthetic   # the oracle over the synthetic corpus; see corpus.md
 │   ├── generate-codecs   # the codec tables; see encoding.md

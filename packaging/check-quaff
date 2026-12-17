@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Check that an installed quaff works, whichever package it came from.
+#
+#   check-quaff VERSION PATH SOURCE WORK
+#
+# VERSION is what quaff should report, PATH where the quaff on PATH should be, SOURCE a checkout
+# of quaffed to search, and WORK an empty directory to write in.  Run by each package's own test,
+# packaging/deb/install-test/check and scripts/test-mac, never directly.  Each step is named
+# before it runs and a failure names the step, so the log alone says how far it got.
+# architecture/release.md has the reasoning.
+#
+# Kept to what macOS's bash 3.2 can run.
+
+set -euo pipefail
+
+step() {
+    current="$*"
+    printf '\ncheck: %s\n' "$current"
+}
+
+trap 'printf "\ncheck: FAILED at: %s\n" "${current:-starting}"' ERR
+
+fail() {
+    printf '\ncheck: FAILED at: %s: %s\n' "${current:-starting}" "$*"
+    trap - ERR
+    exit 1
+}
+
+[[ $# -eq 4 ]] || fail "usage: check-quaff VERSION PATH SOURCE WORK"
+version="$1"
+path="$2"
+source="$3"
+work="$4"
+
+step "checking quaff is $path"
+found="$(command -v quaff)" || fail "quaff is not on PATH"
+[[ "$found" == "$path" ]] || fail "quaff resolves to '$found'"
+
+step "running quaff --help"
+help="$(quaff --help)"
+printf '%s\n' "$help" | sed -n 1,5p
+[[ -n "$help" ]] || fail "quaff --help printed nothing on standard output"
+
+step "checking quaff reports version $version"
+reported="$(quaff --version)"
+[[ "$reported" == "quaff $version" ]] || fail "quaff --version printed '$reported'"
+
+# Options for tests that only a debug build has, which the shipped build must refuse as unknown.
+step "checking a debug-only option is refused"
+status=0
+quaff --debug-pause-before-write "$work/pause" TODO >/dev/null 2>"$work/stderr.txt" || status=$?
+cat "$work/stderr.txt"
+[[ $status -eq 3 ]] || fail "exit status was $status"
+grep -q 'unknown option "--debug-pause-before-write"' "$work/stderr.txt" ||
+    fail "the option was not refused as unknown"
+
+# A real repository: the checkout this package was built from.  Every source file under crates/
+# opens with this header, and a test in the ordinary run enforces it, so the assertion holds on
+# any commit that passes CI.
+step "searching the quaffed checkout"
+cd "$source"
+quaff -e 'find "SPDX-License-Identifier: GPL-3.0-or-later" expect at least 1' crates >"$work/search.txt"
+printf '%s matching lines, the first:\n' "$(wc -l <"$work/search.txt" | tr -d ' ')"
+head -3 "$work/search.txt"
+
+# A project whose exact answer is known, so a binary that runs but answers wrongly fails too.
+# The .git directory makes it a project root, as a clone would be.
+step "searching a project with a known answer"
+mkdir -p "$work/project/.git"
+printf 'def connect(self):\n    return connect\n' >"$work/project/app.py"
+cd "$work/project"
+output="$(quaff -e 'find "connect" expect 2')"
+expected='app.py:1:5-1:11: connect
+app.py:2:12-2:18: connect'
+[[ "$output" == "$expected" ]] || fail "expected:
+$expected
+but quaff printed:
+$output"
+
+step "checking a failed assertion exits 2"
+status=0
+quaff -e 'find "connect" expect 3' >/dev/null 2>"$work/stderr.txt" || status=$?
+cat "$work/stderr.txt"
+[[ $status -eq 2 ]] || fail "exit status was $status"
+grep -q 'expected exactly 3 matches of "connect", found 2' "$work/stderr.txt" ||
+    fail "the failure did not say what was expected and what was found"
+
+printf '\ncheck: passed\n'
