@@ -95,7 +95,8 @@ jobs:
             if [ "$email" = "$dependabot" ]; then
               expected='support@github.com'
             fi
-            if git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" | grep -qiF "<$expected>"; then
+            signoffs="$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha")"
+            if grep -qiF "<$expected>" <<<"$signoffs"; then
               echo "$(git log -1 --format='%h %s' "$sha"): signed off"
             else
               echo "::error::$(git log -1 --format='%h %s' "$sha") has no Signed-off-by <$expected> for its author" >&2
