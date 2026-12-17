@@ -19,6 +19,15 @@ on:
         type: string
         required: true
 
+# A pull request's newer push replaces its older run: macOS runners are scarce, and a run for a
+# superseded commit only holds one up.  Called by a release, the context is the caller's, so the
+# group is that release run's own and nothing is cancelled.  GitHub does not say whether a called
+# workflow's concurrency is honoured; either way a release is unaffected, since the group shares
+# no name with release.yaml's.
+concurrency:
+  group: package-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   deb:
     name: Debian package (${{ matrix.arch }})
@@ -101,6 +110,8 @@ jobs:
 
   mac:
     name: macOS archive
+    # Apple silicon, so the archive's arm64 half is tested here, where it was built, and only the
+    # x86_64 half needs a second Mac.
     runs-on: macos-26
     # Covers two cold builds, generously.
     timeout-minutes: 40
@@ -113,8 +124,40 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - name: Build the archive
-        run: scripts/build-mac universal
+      # The architecture is checked, so that a runner label moved to another kind of Mac cannot
+      # leave the arm64 half untested.
+      - name: Build the archive, unpack it and run quaff
+        id: build
+        run: |
+          if [ "$(uname -m)" != arm64 ]; then
+            echo "::error::macos-26 is $(uname -m), not arm64"
+            exit 1
+          fi
+          archive="$(scripts/build-mac universal)"
+          echo "archive=$archive" >>"$GITHUB_OUTPUT"
+          scripts/test-mac "$archive"
+
+      # The guard's own negative test: an archive missing an architecture, and one whose quaff
+      # fails, must each fail test-mac at the step that went wrong.  One Mac is enough to show
+      # the guard can fail.
+      - name: Show the test fails on broken archives
+        run: |
+          check() {
+            kind="$1" expected="$2"
+            broken="$(scripts/break-mac "${{ steps.build.outputs.archive }}" "$kind" "target/mac/broken-$kind")"
+            if scripts/test-mac "$broken"; then
+              echo "::error::test-mac passed an archive broken as $kind"
+              exit 1
+            fi
+            log="${broken%.tar.gz}.check-arm64.txt"
+            grep -F "check: FAILED at: $expected" "$log" || {
+              echo "::error::test-mac failed on the $kind archive, but not at '$expected':"
+              tail -20 "$log"
+              exit 1
+            }
+          }
+          check one-architecture "checking the architectures "
+          check failing-binary "running quaff --help"
 
       - name: Keep the archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,21 +166,22 @@ jobs:
           path: target/mac/*.tar.gz
           if-no-files-found: error
 
-  mac-test:
-    name: macOS archive runs (${{ matrix.arch }})
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-test-arm64
+          path: |
+            target/mac/*.check-*.txt
+            target/mac/broken-*/*.check-*.txt
+          if-no-files-found: warn
+
+  mac-x86_64:
+    name: macOS archive runs (x86_64)
     needs: mac
-    strategy:
-      # A failure on one says nothing about the other, so both are always shown.
-      fail-fast: false
-      matrix:
-        # The Intel runner is the older macOS, so the archive is also run on a release before the
-        # one it was built on.
-        include:
-          - arch: arm64
-            runner: macos-26
-          - arch: x86_64
-            runner: macos-15-intel
-    runs-on: ${{ matrix.runner }}
+    # Intel, and the older macOS, so the archive also runs on a release before the one it was
+    # built on.
+    runs-on: macos-15-intel
     timeout-minutes: 10
     steps:
       - name: Check out source repository
@@ -151,14 +195,11 @@ jobs:
           name: mac-universal
           path: target/mac
 
-      # Found rather than named, and exactly one: the version is the build's to know.  The
-      # architecture is checked too, so that a runner label moved to another kind of Mac cannot
-      # leave one architecture untested.
+      # Found rather than named, and exactly one: the version is the build's to know.
       - name: Unpack the archive and run quaff
-        id: test
         run: |
-          if [ "$(uname -m)" != "${{ matrix.arch }}" ]; then
-            echo "::error::${{ matrix.runner }} is $(uname -m), not ${{ matrix.arch }}"
+          if [ "$(uname -m)" != x86_64 ]; then
+            echo "::error::macos-15-intel is $(uname -m), not x86_64"
             exit 1
           fi
           archives=(target/mac/*.tar.gz)
@@ -166,36 +207,12 @@ jobs:
             echo "::error::expected one archive in target/mac, found: ${archives[*]}"
             exit 1
           fi
-          echo "archive=${archives[0]}" >>"$GITHUB_OUTPUT"
           scripts/test-mac "${archives[0]}"
 
-      # The guard's own negative test: an archive missing an architecture, and one whose quaff
-      # fails, must each fail test-mac at the step that went wrong.
-      - name: Show the test fails on broken archives
-        run: |
-          check() {
-            kind="$1" expected="$2"
-            broken="$(scripts/break-mac "${{ steps.test.outputs.archive }}" "$kind" "target/mac/broken-$kind")"
-            if scripts/test-mac "$broken"; then
-              echo "::error::test-mac passed an archive broken as $kind"
-              exit 1
-            fi
-            log="${broken%.tar.gz}.check-${{ matrix.arch }}.txt"
-            grep -F "check: FAILED at: $expected" "$log" || {
-              echo "::error::test-mac failed on the $kind archive, but not at '$expected':"
-              tail -20 "$log"
-              exit 1
-            }
-          }
-          check one-architecture "checking the architectures "
-          check failing-binary "running quaff --help"
-
-      - name: Keep the logs
+      - name: Keep the log
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mac-test-${{ matrix.arch }}
-          path: |
-            target/mac/*.check-*.txt
-            target/mac/broken-*/*.check-*.txt
+          name: mac-test-x86_64
+          path: target/mac/*.check-*.txt
           if-no-files-found: warn

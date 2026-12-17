@@ -166,11 +166,14 @@ Locally, `test-deb` needs docker on a host of the package's architecture;
 
 `scripts/test-mac ARCHIVE` checks that a built archive unpacks and runs; its header says what it
 checks before handing over to `packaging/check-quaff`.  It can run only the half of the binary that
-is for the Mac it is on, so CI runs it on an Intel Mac and an Apple silicon one; the `mac-test`
-job's matrix names them and says why.
+is for the Mac it is on, so CI runs it on an Apple silicon Mac, in the job that builds the archive,
+and again on an Intel one; each job's comment names its runner and says why.
 
-**It has a negative test on every run**: `scripts/break-mac` builds two broken copies, and the job
-fails unless `test-mac` fails each at the expected step.
+**It has a negative test on every run**: in the build job, `scripts/break-mac` builds two broken
+copies, and the job fails unless `test-mac` fails each at the expected step.
+
+macOS runners are scarce, so CI asks for as few as it can: two jobs for the archive, and a pull
+request's newer push cancels the package workflow's run for the older one.
 
 It does not install with Homebrew: the formula is in the tap, `L337-org/homebrew-tap`, and so is
 testing it.
