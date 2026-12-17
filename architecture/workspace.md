@@ -129,8 +129,8 @@ Each workflow's header says what it does.  `premerge.yaml` runs on every pull re
 
 **Every job must be a required status check on `main`.**  Adding, renaming or removing one updates
 the `main` ruleset in the same change, or the branch waits on a check that never reports, or a new
-job gates nothing.  The `feature/*` and `release/*` rulesets require a subset, which leaves out
-every macOS job.  The exceptions on `main`:
+job gates nothing.  What the other branches' rulesets require is in their settings.  The
+exceptions on `main`:
 
 - the review, which is advisory and does not approve the pull request;
 - `Announce to Slack`, which runs only when a pull request opens, so never reports on a later push;
