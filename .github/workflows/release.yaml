@@ -98,9 +98,9 @@ jobs:
 
       # Every file by name, so one that did not build fails rather than going unnoticed.
       # Once they are attached, the action starts L337-org/apt's aggregator, which publishes
-      # the .debs and takes no other asset, rather than leaving the release to its schedule; the action's README says what
-      # token it uses.  The packages come from the build job's artifacts, so
-      # re-running this job alone after a failed start attaches nothing new and tries again.
+      # the .debs, rather than leaving the release to its schedule; the action's README says
+      # what token it uses.  The packages come from the build job's artifacts, so re-running this
+      # job alone after a failed start attaches nothing new and tries again.
       - name: Attach each package to the release
         uses: L337-org/github-workflows/actions/release-attach@v2
         with:
