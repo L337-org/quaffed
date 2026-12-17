@@ -172,8 +172,8 @@ and again on an Intel one; each job's comment names its runner and says why.
 **It has a negative test on every run**: in the build job, `scripts/break-mac` builds two broken
 copies, and the job fails unless `test-mac` fails each at the expected step.
 
-macOS runners are scarce, so CI asks for as few as it can: two jobs for the archive, and a pull
-request's newer push cancels the package workflow's run for the older one.
+macOS runners are scarce, so CI asks for as few as it can, and a pull request's newer push cancels
+the package workflow's run for the older one.
 
 It does not install with Homebrew: the formula is in the tap, `L337-org/homebrew-tap`, and so is
 testing it.
