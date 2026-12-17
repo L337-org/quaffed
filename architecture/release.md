@@ -42,8 +42,13 @@ When the test names a crate:
    its `Files`; otherwise add a paragraph for it.
 3. If its licence is not yet carried, add a `License` paragraph with the text, or the
    `/usr/share/common-licenses` path where Debian ships it.  A Mac has no such directory, so for a
-   path, also add the text to the macOS archive, as `packaging/mac/LICENSE-APACHE` is, and name
-   that file in the paragraph.
+   path, the macOS archive carries the text instead:
+   1. add it as `packaging/mac/<file>`, as `packaging/mac/LICENSE-APACHE` is;
+   2. end the paragraph with "In the macOS archive it is the file <file>.";
+   3. copy it into the archive in `scripts/build-mac`, and add it to the `files` it packs;
+   4. add it to the files `scripts/test-mac` expects the archive to hold.
+
+   `crates/quaffed/tests/packaging.rs` fails, naming the step, until each is done.
 4. When a crate offers a choice, use one the file already carries, and say what was offered in the
    paragraph's `Comment`.
 
@@ -105,11 +110,12 @@ scripts/test-mac target/mac/quaffed-*.tar.gz  # unpack it and run it
 `scripts/build-mac`'s header and comments say how it builds.  It needs Xcode's command line tools.
 
 - **Both architectures are built on one Mac**, since Apple's toolchain compiles for either and no
-  second one is needed.  Rust needs its standard library for each, which rustup installs and
-  Homebrew's Rust does not have.  With Homebrew's alone, `scripts/build-mac --dev` builds for
-  that Mac's own architecture.
-- **Homebrew's rustup is not put on `PATH`**, and its Rust, if installed, is.  Run the script as
-  `PATH="$(brew --prefix rustup)/bin:$PATH" scripts/build-mac --dev universal`.
+  second one is needed.  Rust needs its standard library for each, which rustup installs.  With a
+  Rust that has only its own Mac's, build that architecture alone, as
+  `scripts/build-mac --dev arm64` or `x86_64`.
+- **If rustup comes from Homebrew, put its bin directory first on `PATH`** for a universal build:
+  `PATH="$(brew --prefix rustup)/bin:$PATH" scripts/build-mac --dev universal`.  The script says
+  so when the Rust it finds cannot build an architecture.
 
 ## CI
 
@@ -160,13 +166,14 @@ Locally, `test-deb` needs docker on a host of the package's architecture;
 
 `scripts/test-mac ARCHIVE` checks that a built archive unpacks and runs; its header says what it
 checks before handing over to `packaging/check-quaff`.  It can run only the half of the binary that
-is for the Mac it is on, so CI runs it on an Intel Mac and an Apple silicon one, and the two
-runners have different releases of macOS.
+is for the Mac it is on, so CI runs it on an Intel Mac and an Apple silicon one; the `mac-test`
+job's matrix names them and says why.
 
 **It has a negative test on every run**: `scripts/break-mac` builds two broken copies, and the job
 fails unless `test-mac` fails each at the expected step.
 
-It does not install with Homebrew: the formula is the tap's, and so is testing it.
+It does not install with Homebrew: the formula is in the tap, `L337-org/homebrew-tap`, and so is
+testing it.
 
 ## Releasing
 

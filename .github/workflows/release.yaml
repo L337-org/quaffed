@@ -4,8 +4,8 @@ permissions:
 
 # Publishing a release on GitHub is the one human action that ships quaffed: this workflow then
 # builds the Linux packages and the macOS archive at the release's commit, attaches them, and
-# checks the release serves them.  Pushing a tag ships nothing.  architecture/release.md has the release checklist
-# and the reasoning; nothing else publishes a package.
+# checks the release serves them.  Pushing a tag ships nothing.  architecture/release.md has the
+# release checklist and the reasoning; nothing else publishes a package.
 on:
   release:
     types: [published]
@@ -98,7 +98,7 @@ jobs:
 
       # Every file by name, so one that did not build fails rather than going unnoticed.
       # Once they are attached, the action starts L337-org/apt's aggregator, which publishes
-      # them, rather than leaving the release to its schedule; the action's README says what
+      # the .debs and takes no other asset, rather than leaving the release to its schedule; the action's README says what
       # token it uses.  The packages come from the build job's artifacts, so
       # re-running this job alone after a failed start attaches nothing new and tries again.
       - name: Attach each package to the release
