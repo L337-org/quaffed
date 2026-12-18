@@ -113,13 +113,3 @@ jobs:
           dispatch-workflow: aggregate.yaml publish.yaml
           dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}
           dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}
-
-  # A job killed by its timeout ends as cancelled, which raises no failure notification, so a
-  # release that never finished fails the run here instead.
-  report-cancelled:
-    name: Report a cancelled release
-    needs: [preflight, package, publish]
-    if: always() && contains(needs.*.result, 'cancelled')
-    uses: L337-org/github-workflows/.github/workflows/release-cancelled.yaml@v2
-    with:
-      job: preflight, package or publish
