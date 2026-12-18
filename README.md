@@ -39,9 +39,9 @@ repository, full releases from the main one.  Removing the testing line once you
 
 Packages are also attached to each [GitHub release](https://github.com/L337-org/quaffed/releases).
 
-On macOS, Intel or Apple silicon, install with [Homebrew](https://brew.sh) from the
-organisation's tap.  Every 0.x release is a pre-release, so until 1.0 there is only the testing
-formula:
+On macOS, Intel or Apple silicon, releases from 0.1.2 install with [Homebrew](https://brew.sh)
+from the organisation's tap.  Every 0.x release is a pre-release, so until 1.0 there is only the
+testing formula:
 
 ```bash
 brew install l337-org/tap/quaffed-testing

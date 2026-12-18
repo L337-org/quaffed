@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Gavin Lucas
 
-//! The release workflow attaches every package, then starts the APT aggregator.
+//! The release workflow attaches every package, then starts the APT aggregator and the Homebrew
+//! tap's publish workflow.
 //!
-//! Without the dispatch, a release waits for the aggregator's schedule.  The inputs are needed
+//! Without the dispatch, a release waits for their schedules.  The inputs are needed
 //! together, and a misspelt secret reads as empty, which the shared action fails on only once a
 //! release is published, so they are held here.
 
