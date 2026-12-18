@@ -205,4 +205,6 @@ does.
    pre-release flag from the release itself.  If the cause is a defect in what was built, fix it
    and release a new version.
 
-A failed release run is posted to Slack (`workspace.md`).
+A failed or cancelled release run is posted to Slack (`workspace.md`), so one whose job outlasted
+its timeout is heard about too.  A release whose only unfinished jobs got no hosted runner is
+started again first.
