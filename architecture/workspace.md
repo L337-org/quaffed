@@ -164,8 +164,8 @@ runs on a schedule, a push, a release, a pull request or another workflow's run:
    repository hygiene check enforces the list.
 3. If its trigger is not in that file's `events`, add it there, or its failures are not posted.
 
-A run whose only unfinished jobs got no hosted runner is started again, up to twice, before it
-is posted, through the shared re-run workflow, whose README says which runs that covers.
+A run whose only unfinished jobs got no hosted runner is started again, as many times as
+`report-failures.yaml` allows, before it is posted, through the shared re-run workflow, whose README says which runs that covers.
 
 **Accepted limitation:** a failed post is only a failed *Report failures* run, so a dead
 `SLACK_BOT_TOKEN` shows as an absence of posts.
