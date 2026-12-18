@@ -98,8 +98,9 @@ jobs:
 
       # Every file by name, so one that did not build fails rather than going unnoticed.
       # Once they are attached, the action starts L337-org/apt's aggregator, which publishes
-      # the .debs, rather than leaving the release to its schedule; the action's README says
-      # what token it uses.  The packages come from the build job's artifacts, so re-running this
+      # the .debs, and the Homebrew tap's publish workflow, which publishes the macOS archive,
+      # rather than leaving the release to their schedules; the action's README says what token
+      # it uses.  The packages come from the build job's artifacts, so re-running this
       # job alone after a failed start attaches nothing new and tries again.
       - name: Attach each package to the release
         uses: L337-org/github-workflows/actions/release-attach@v2
@@ -108,8 +109,8 @@ jobs:
             dist/quaffed_${{ needs.preflight.outputs.version }}_amd64.deb
             dist/quaffed_${{ needs.preflight.outputs.version }}_arm64.deb
             dist/quaffed-${{ needs.preflight.outputs.version }}-macos-universal.tar.gz
-          dispatch-repository: L337-org/apt
-          dispatch-workflow: aggregate.yaml
+          dispatch-repository: L337-org/apt L337-org/homebrew-tap
+          dispatch-workflow: aggregate.yaml publish.yaml
           dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}
           dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}
 

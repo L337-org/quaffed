@@ -3,10 +3,11 @@
 A release ships a `.deb` for `amd64` and `arm64` and one archive for macOS, attached to a GitHub
 release.  The organisation's APT aggregator, `L337-org/apt`, publishes the `.deb`s from there,
 keeping a release marked pre-release out of its main repository; its README says where each goes
-and when.  Nothing here pushes to it.  Once the packages are attached, the release workflow starts
-the aggregator through the shared attach action's dispatch inputs, with the organisation's
-publishing App's secrets; that action's README says what token it uses.
-`crates/quaffed/tests/release_workflow.rs` holds the inputs.
+and when.  The Homebrew tap, `L337-org/homebrew-tap`, publishes the macOS archive the same way;
+its README says which formula each release goes into.  Nothing here pushes to either.  Once the
+packages are attached, the release workflow starts both through the shared attach action's
+dispatch inputs, with the organisation's publishing App's secrets; that action's README says what
+token it uses.  `crates/quaffed/tests/release_workflow.rs` holds the inputs.
 
 ## What is in the Linux package
 
@@ -177,8 +178,8 @@ copies, and the job fails unless `test-mac` fails each at the expected step.
 macOS runners are scarce, so CI asks for as few as it can, and a pull request's newer push cancels
 the package workflow's run for the older one.
 
-It does not install with Homebrew: the formula is in the tap, `L337-org/homebrew-tap`, and so is
-testing it.
+It does not install with Homebrew: the formula and its install test are the tap's,
+`L337-org/homebrew-tap`.
 
 ## Releasing
 
@@ -196,10 +197,10 @@ does.
    which every user has.  The tag carries no stage suffix: the version shows the stage, as
    the README's _Status_ says.
 3. Publish it, then watch the Release workflow to the end: the first run after a change to it is
-   the test of that change.  Its attach step ends by starting the APT aggregator, and says so in
-   its log.
+   the test of that change.  Its attach step ends by starting the APT aggregator and the Homebrew
+   tap's publish workflow, and says so in its log for each.
 4. If a job failed, read why and use **Re-run failed jobs**, which attaches the packages already
-   built, and starts the aggregator again if that was what failed; **Re-run all jobs** builds them
+   built, and starts both again if either was what failed; **Re-run all jobs** builds them
    again, and after a runner-image update can build different bytes.  Preflight reads the
    pre-release flag from the release itself.  If the cause is a defect in what was built, fix it
    and release a new version.

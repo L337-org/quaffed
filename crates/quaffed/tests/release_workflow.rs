@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Gavin Lucas
 
-//! The release workflow attaches every package, then starts the APT aggregator.
+//! The release workflow attaches every package, then starts the APT aggregator and the Homebrew
+//! tap's publish workflow.
 //!
-//! Without the dispatch, a release waits for the aggregator's schedule.  The inputs are needed
+//! Without the dispatch, a release waits for their schedules.  The inputs are needed
 //! together, and a misspelt secret reads as empty, which the shared action fails on only once a
 //! release is published, so they are held here.
 
@@ -43,7 +44,7 @@ fn step_using<'a>(workflow: &'a str, action: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn the_attach_step_starts_the_apt_aggregator_with_the_app_secrets() {
+fn the_attach_step_starts_the_apt_aggregator_and_the_tap_with_the_app_secrets() {
     let path = workspace_root().join(".github/workflows/release.yaml");
     let workflow =
         fs::read_to_string(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
@@ -59,8 +60,8 @@ fn the_attach_step_starts_the_apt_aggregator_with_the_app_secrets() {
     assert_eq!(
         dispatch,
         [
-            "dispatch-repository: L337-org/apt",
-            "dispatch-workflow: aggregate.yaml",
+            "dispatch-repository: L337-org/apt L337-org/homebrew-tap",
+            "dispatch-workflow: aggregate.yaml publish.yaml",
             "dispatch-app-id: ${{ secrets.PUBLISH_ARTEFACT_APP_ID }}",
             "dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}",
         ],
