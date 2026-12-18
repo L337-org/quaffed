@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Gavin Lucas
 
-//! The release workflow starts the APT aggregator once the packages are attached.
+//! The release workflow attaches every package, then starts the APT aggregator.
 //!
 //! Without the dispatch, a release waits for the aggregator's schedule.  The inputs are needed
 //! together, and a misspelt secret reads as empty, which the shared action fails on only once a
@@ -65,5 +65,32 @@ fn the_attach_step_starts_the_apt_aggregator_with_the_app_secrets() {
             "dispatch-private-key: ${{ secrets.PUBLISH_ARTEFACT_PRIVATE_KEY }}",
         ],
         "release.yaml's attach step must pass all four dispatch inputs"
+    );
+}
+
+#[test]
+fn the_attach_step_names_every_package_a_release_ships() {
+    let path = workspace_root().join(".github/workflows/release.yaml");
+    let workflow =
+        fs::read_to_string(&path).unwrap_or_else(|err| panic!("reading {}: {err}", path.display()));
+    let step = step_using(
+        &workflow,
+        "L337-org/github-workflows/actions/release-attach@",
+    );
+    let files: Vec<&str> = step
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| line.starts_with("dist/"))
+        .collect();
+    let version = "${{ needs.preflight.outputs.version }}";
+    assert_eq!(
+        files,
+        [
+            format!("dist/quaffed_{version}_amd64.deb"),
+            format!("dist/quaffed_{version}_arm64.deb"),
+            format!("dist/quaffed-{version}-macos-universal.tar.gz"),
+        ],
+        "release.yaml's attach step must name each package, as scripts/build-deb and \
+         scripts/build-mac name them"
     );
 }

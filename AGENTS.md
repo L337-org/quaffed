@@ -64,8 +64,10 @@ the work instead.  The shared hygiene check that CI runs fails on either.
 | `corpus/`, `scripts/fetch-corpus` or `scripts/check-synthetic`, or adding Python to the synthetic corpus | the corpus sections of [architecture/corpus.md](architecture/corpus.md) |
 | `crates/quaffed/tests/edit_invariants.rs`, `tests/edit_harness/` or `scripts/oracle-python`, or adding an editing operation or a language | the edit invariants section of [architecture/corpus.md](architecture/corpus.md) |
 | `scripts/count-structural` or `crates/python/tests/real_world_matches.rs` | the structural counts section of [architecture/corpus.md](architecture/corpus.md) |
-| `packaging/`, `scripts/build-deb`, the package or release workflows, or a dependency the binary links | [architecture/release.md](architecture/release.md) |
+| `packaging/`, `scripts/build-deb`, `scripts/build-mac`, the package or release workflows, or a dependency the binary links | [architecture/release.md](architecture/release.md) |
 | `scripts/test-deb`, `scripts/break-deb` or `packaging/deb/install-test/`, or adding a target distribution | the package install test section of [architecture/release.md](architecture/release.md) |
+| `scripts/test-mac` or `scripts/break-mac` | the macOS archive's test section of [architecture/release.md](architecture/release.md) |
+| `packaging/check-quaff` | both of those sections: each package's test runs it |
 | `budgets.toml`, `scripts/budgets` or `scripts/break-budgets`, or a change that moves a budget | the budgets section of [architecture/performance.md](architecture/performance.md) |
 | `crates/python/benches/`, `scripts/benchmarks`, `scripts/benchmark-gate`, `scripts/break-benchmarks` or `.github/workflows/benchmarks.yaml` | the benchmarks section of [architecture/performance.md](architecture/performance.md) |
 | `scripts/record-measurements`, `.github/workflows/record-measurements.yaml` or `.github/workflows/catch-up-measurements.yaml`, or what is recorded to InfluxDB | the recording section of [architecture/performance.md](architecture/performance.md) |
@@ -87,6 +89,8 @@ python3.X scripts/check-synthetic                  # the oracle over the synthet
 python3.X scripts/count-structural                 # CPython's counts of structural matches
 scripts/build-deb --dev amd64                      # a development package (on amd64 Linux)
 scripts/test-deb target/deb/quaffed_*.deb          # install and run it on each target distribution
+scripts/build-mac --dev universal                  # a development archive (on a Mac)
+scripts/test-mac target/mac/quaffed-*.tar.gz       # unpack it and run it on this Mac
 scripts/budgets <quaff> --repeat 3                 # the budgets, on amd64 Linux (performance.md)
 ```
 

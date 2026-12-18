@@ -12,13 +12,19 @@ member's design is in its own note, named in the layout below.
 ├── rust-toolchain.toml
 ├── rustfmt.toml
 ├── tools.toml            # the verification tools' versions; see tools.md
-├── packaging/deb/        # the Linux package's copyright file; see release.md
-│   └── install-test/     # the install test's distributions and in-container check; see release.md
+├── packaging/            # see release.md
+│   ├── check-quaff       # what every package's test asks of an installed quaff
+│   ├── deb/              # the packages' copyright file
+│   │   └── install-test/ # the install test's distributions and in-container check
+│   └── mac/              # the licence text only the macOS archive has to carry
 ├── scripts/
 │   ├── install-tools     # installs from tools.toml; see tools.md
 │   ├── build-deb         # see release.md
 │   ├── test-deb          # installs and runs a package on each target distribution; see release.md
 │   ├── break-deb         # shows test-deb fails on a broken package; see release.md
+│   ├── build-mac         # see release.md
+│   ├── test-mac          # unpacks and runs a macOS archive; see release.md
+│   ├── break-mac         # shows test-mac fails on a broken archive; see release.md
 │   ├── fetch-corpus      # the real-world corpus and the oracle; see corpus.md
 │   ├── check-synthetic   # the oracle over the synthetic corpus; see corpus.md
 │   ├── generate-codecs   # the codec tables; see encoding.md
@@ -121,14 +127,30 @@ Each workflow's header says what it does.  `premerge.yaml` runs on every pull re
 `record-measurements.yaml`, `catch-up-measurements.yaml`) and `testing.md` (`coverage.yaml`,
 `random-properties.yaml`).
 
-**Every job must be a required status check.**  Adding, renaming or removing one updates the branch
-ruleset in the same change, or the branch waits on a check that never reports, or a new job gates
-nothing.  The exceptions:
+**Every job must be a required status check on `main`.**  Adding, renaming or removing one updates
+the `main` ruleset in the same change, or the branch waits on a check that never reports, or a new
+job gates nothing.  What the other branches' rulesets require is in their settings.  The
+exceptions on `main`:
 
 - the review, which is advisory and does not approve the pull request;
 - `Announce to Slack`, which runs only when a pull request opens, so never reports on a later push;
 - the two `Benchmarks` jobs, whose alerts and refusals are for the reviewer to weigh
   (`performance.md`, under the benchmarks).
+
+### macOS on other branches
+
+macOS runners are scarce, so a pull request into another branch than `main` runs the package
+workflow's macOS archive jobs but not `Test (macos-latest)`, which the `Test` job's matrix leaves
+out.  The archive's test runs the shipped binary's searches and edits (`release.md`), so
+`write.rs`'s macOS code is still exercised there; the full suite on macOS runs on every pull
+request into `main` and every push to it.  To run it on a branch before that:
+
+```bash
+gh workflow run premerge.yaml --ref <branch>
+```
+
+or **Run workflow** on the workflow's page.  Its result is tied to the branch's head commit, so it
+shows on a pull request at that commit.
 
 ### Failed runs are posted to Slack
 

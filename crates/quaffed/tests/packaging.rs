@@ -1,19 +1,26 @@
-//! The Linux package's copyright file has a paragraph for every crate linked into its binary.
+//! The packages' copyright file has a paragraph for every crate linked into their binaries.
 //!
-//! The package ships a static binary, so every crate it links is distributed with it, and the
-//! permissive licences most of them use require their notices to go along.  The paragraphs in
-//! `packaging/deb/copyright` are written by hand, so this test reads the binary's real dependency
-//! graph for each packaged target and fails naming any crate no paragraph covers.  A crate is
-//! matched by name alone, so a new version of a crate already there needs no change to the file,
-//! and a new crate does.  It also checks the attribution of the codec tables, which are data in
-//! the source tree rather than a crate, against the `CPython` release they were generated from.
+//! Every package ships a binary with its crates linked into it, so they are distributed with it,
+//! and the permissive licences most of them use require their notices to go along.  The paragraphs
+//! in `packaging/deb/copyright` are written by hand, so this test reads the binary's real
+//! dependency graph for each packaged target and fails naming any crate no paragraph covers.  A
+//! crate is matched by name alone, so a new version of a crate already there needs no change to
+//! the file, and a new crate does.  It also checks the attribution of the codec tables, which are
+//! data in the source tree rather than a crate, against the `CPython` release they were generated
+//! from.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The targets the Linux package is built for, as `scripts/build-deb` names them.
-const PACKAGED_TARGETS: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
+/// The targets the packages are built for, as `scripts/build-deb` and `scripts/build-mac` name
+/// them.
+const PACKAGED_TARGETS: [&str; 4] = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+];
 
 fn workspace_root() -> PathBuf {
     // CARGO_MANIFEST_DIR is crates/quaffed; the workspace root is two levels up.
@@ -179,8 +186,8 @@ fn the_package_copyright_file_has_a_paragraph_for_every_linked_crate() {
             }
         }
     }
-    // mimalloc is linked into both packaged targets, so a graph with nothing in it means the
-    // query is broken rather than the binary dependency-free.
+    // Every packaged target links some crate, so a graph with nothing in it means the query is
+    // broken rather than the binary dependency-free.
     assert!(
         checked > 0,
         "cargo tree listed no linked crate for any packaged target, so nothing was checked"
@@ -302,5 +309,84 @@ fn the_copyright_file_attributes_the_codec_tables_to_their_cpython_release() {
         "{}'s paragraph for {tables} does not attribute the codec tables to Python {release}, \
          the release they were generated from.  Name it in that paragraph's Comment",
         path.display()
+    );
+}
+
+/// The file in the macOS archive that holds a licence's text, from the sentence ending its
+/// `License` paragraph, `In the macOS archive it is the file NAME.`, with the line breaks folded.
+fn macos_file(license: &str) -> Option<String> {
+    let folded = license.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (_, rest) = folded.split_once("In the macOS archive it is the file ")?;
+    rest.split_once('.')
+        .map(|(name, _)| name.to_owned())
+        .filter(|name| !name.is_empty() && !name.contains(' '))
+}
+
+#[test]
+fn the_file_naming_a_licence_text_in_the_macos_archive_is_read_from_its_sentence() {
+    let license = "GPL-3+\n On Debian systems, ... in\n /usr/share/common-licenses/GPL-3.  In the macOS\n archive it is the file LICENSE.";
+    assert_eq!(macos_file(license).as_deref(), Some("LICENSE"));
+    assert_eq!(macos_file("Expat\n Permission is hereby granted"), None);
+}
+
+#[test]
+fn every_licence_debian_keeps_elsewhere_has_its_text_in_the_macos_archive() {
+    // A Mac has no /usr/share/common-licenses, so each licence the copyright file points there
+    // for must be a file in the archive, which build-mac packs and test-mac expects.
+    let (path, paragraphs) = copyright_paragraphs();
+    let root = workspace_root();
+    let read = |relative: &str| {
+        std::fs::read_to_string(root.join(relative))
+            .unwrap_or_else(|err| panic!("reading {relative}: {err}"))
+    };
+    let build = read("scripts/build-mac");
+    let test = read("scripts/test-mac");
+    let mut faults = Vec::new();
+    let mut checked = 0;
+    for license in paragraphs
+        .iter()
+        .filter(|paragraph| !paragraph.contains_key("Files"))
+        .filter_map(|paragraph| paragraph.get("License"))
+        .filter(|license| license.contains("/usr/share/common-licenses"))
+    {
+        checked += 1;
+        let name = license.lines().next().unwrap_or_default();
+        let Some(file) = macos_file(license) else {
+            faults.push(format!(
+                "{name}: the paragraph does not end \"In the macOS archive it is the file \
+                 <file>.\" (step 3.2)"
+            ));
+            continue;
+        };
+        if !root.join(&file).is_file() && !root.join("packaging/mac").join(&file).is_file() {
+            faults.push(format!(
+                "{name}: there is no packaging/mac/{file} (step 3.1)"
+            ));
+        }
+        if !build.contains(&format!("\"$tree/{file}\""))
+            || !build.contains(&format!("\"$name/{file}\""))
+        {
+            faults.push(format!(
+                "{name}: scripts/build-mac does not copy {file} into the archive and pack it \
+                 (step 3.3)"
+            ));
+        }
+        if !test.contains(&format!("./$name/{file} ")) {
+            faults.push(format!(
+                "{name}: scripts/test-mac does not expect {file} in the archive (step 3.4)"
+            ));
+        }
+    }
+    // GPL-3+ is quaffed's own and always points there, so none means the file was misread.
+    assert!(
+        checked > 0,
+        "{} has no License paragraph naming /usr/share/common-licenses, so nothing was checked",
+        path.display()
+    );
+    assert!(
+        faults.is_empty(),
+        "{}: {}.  The steps are those of the copyright checklist in architecture/release.md",
+        path.display(),
+        faults.join("; ")
     );
 }

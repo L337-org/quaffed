@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Build the macOS archive, on a Mac.
+#
+#   scripts/build-mac universal|arm64|x86_64
+#   scripts/build-mac --dev universal|arm64|x86_64
+#
+# Builds quaff with the `dist` profile for each architecture named, joins them into one binary,
+# and packs it with its licences as quaffed-<version>-macos-<arch>.tar.gz under target/mac/.
+# Prints the archive's path on standard output, and nothing else there.  CI's package workflow
+# and a contributor both run exactly this.  architecture/release.md has the reasoning.
+#
+# A release ships `universal`, which runs on both.  One architecture alone is for a quick build
+# on a Mac whose Rust has only its own standard library, such as Homebrew's.
+#
+# --dev builds an archive for testing whose version says so: <version>-dev+g<commit>, with .dirty
+# appended when the working tree has uncommitted changes.  The binary itself reports the
+# workspace's version.
+#
+# Needs: cargo, and Xcode's command line tools.  An architecture other than the Mac's own also
+# needs rustup, first on PATH.  Every failure stops the script and says what was being done.
+
+set -euo pipefail
+
+die() {
+    printf 'build-mac: %s\n' "$*" >&2
+    exit 1
+}
+
+usage="usage: scripts/build-mac [--dev] universal|arm64|x86_64"
+dev=false
+if [[ $# -gt 0 && "$1" == --dev ]]; then
+    dev=true
+    shift
+fi
+[[ $# -eq 1 ]] || die "$usage"
+arch="$1"
+case "$arch" in
+    universal) triples="aarch64-apple-darwin x86_64-apple-darwin" ;;
+    arm64) triples=aarch64-apple-darwin ;;
+    x86_64) triples=x86_64-apple-darwin ;;
+    *) die "unknown architecture '$arch'; use universal, arm64 or x86_64" ;;
+esac
+[[ "$(uname -s)" == Darwin ]] || die "the macOS archive is built on a Mac, and this is $(uname -s)"
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+for tool in cargo rustc lipo codesign; do
+    command -v "$tool" >/dev/null || die "$tool is not on PATH; see architecture/release.md for what the archive's build needs"
+done
+
+# The version is read from the workspace, the one place it is declared.
+version="$(scripts/workspace-version)"
+if $dev; then
+    commit="$(git rev-parse --short=12 HEAD)" || die "a development build needs the commit it is built from, and git could not name it"
+    version="$version-dev+g$commit"
+    # Untracked files count too: one the build reads would make the archive differ from the commit.
+    if [[ -n "$(git status --porcelain)" ]]; then
+        version="$version.dirty"
+    fi
+fi
+
+# Timestamps inside the archive come from the commit, so two builds of one commit in the same
+# environment produce the same archive, as scripts/build-deb's do.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+
+binaries=()
+for triple in $triples; do
+    if command -v rustup >/dev/null; then
+        rustup target add "$triple" >&2
+    fi
+    # Asked of the rustc that will build, because a Rust installed another way can come before
+    # rustup's on PATH, and what rustup has then makes no difference.
+    libdir="$(rustc --print target-libdir --target "$triple")"
+    [[ -d "$libdir" ]] ||
+        die "$(command -v rustc) has no standard library for $triple.  Install rustup and put its cargo and rustc first on PATH (from Homebrew: PATH=\"\$(brew --prefix rustup)/bin:\$PATH\"), or build this Mac's architecture alone: $(uname -m)"
+    printf 'build-mac: building quaff %s for %s\n' "$version" "$triple" >&2
+    cargo build --locked --profile dist --target "$triple" -p quaffed --bin quaff >&2
+    binary="target/$triple/dist/quaff"
+    [[ -x "$binary" ]] || die "cargo reported success but $binary is not an executable"
+    binaries+=("$binary")
+done
+
+# Every file is written over whatever an earlier build left, and the archive names each one it
+# takes, so nothing stale can get in and nothing has to be cleared first.
+name="quaffed-${version}-macos-${arch}"
+out="target/mac"
+tree="$out/$name"
+install -d "$tree"
+lipo -create "${binaries[@]}" -output "$tree/quaff"
+chmod 0755 "$tree/quaff"
+# An ad-hoc signature: an arm64 Mac runs nothing unsigned.  The linker signs only the arm64
+# half, and this signs the whole file under one identifier.  It names no developer.
+codesign --force --sign - --identifier quaff "$tree/quaff" >&2
+install -m 0644 LICENSE "$tree/LICENSE"
+install -m 0644 packaging/mac/LICENSE-APACHE "$tree/LICENSE-APACHE"
+install -m 0644 packaging/deb/copyright "$tree/copyright"
+
+files=("$name/LICENSE" "$name/LICENSE-APACHE" "$name/copyright" "$name/quaff")
+stamp="$(date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)"
+(cd "$out" && TZ=UTC touch -t "$stamp" "${files[@]}" "$name")
+# The files in a fixed order and owned by root, with nothing of this Mac's: no extended
+# attributes, no user name, and no time in gzip's header.
+tar -C "$out" --format ustar --no-mac-metadata --no-xattrs \
+    --uid 0 --gid 0 --uname root --gname wheel --no-recursion \
+    -cf - "$name" "${files[@]}" | gzip -9n >"$out/$name.tar.gz"
+
+printf '%s\n' "$out/$name.tar.gz"

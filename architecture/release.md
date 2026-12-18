@@ -1,14 +1,14 @@
-# The Linux package and releasing
+# The packages and releasing
 
-A release ships a `.deb` for `amd64` and `arm64`, attached to a GitHub release.  The
-organisation's APT aggregator, `L337-org/apt`, publishes them from there, keeping a release
-marked pre-release out of its main repository; its README says where each goes and when.
-Nothing here pushes to it.  Once the packages are attached, the release workflow starts the
-aggregator through the shared attach action's dispatch inputs, with the organisation's
+A release ships a `.deb` for `amd64` and `arm64` and one archive for macOS, attached to a GitHub
+release.  The organisation's APT aggregator, `L337-org/apt`, publishes the `.deb`s from there,
+keeping a release marked pre-release out of its main repository; its README says where each goes
+and when.  Nothing here pushes to it.  Once the packages are attached, the release workflow starts
+the aggregator through the shared attach action's dispatch inputs, with the organisation's
 publishing App's secrets; that action's README says what token it uses.
 `crates/quaffed/tests/release_workflow.rs` holds the inputs.
 
-## What is in the package
+## What is in the Linux package
 
 `quaffed_<version>_<arch>.deb` installs `/usr/bin/quaff`, a copyright file and a changelog, and
 nothing else.  There is no man page.
@@ -28,11 +28,12 @@ nothing else.  There is no man page.
 ### The copyright file
 
 `packaging/deb/copyright` is hand-written in Debian's machine-readable format and accounts for
-everything the binary contains; its own `Comment` says how paragraphs are named and why
-libunwind has none.  `crates/quaffed/tests/packaging.rs` fails naming any linked crate without a
-paragraph, and checks the codec tables' paragraph (`encoding.md`) names the CPython release they
-were generated from.  The toolchain's parts are outside what the test reads, so are kept by hand:
-check musl's paragraph when the toolchain's musl target changes.
+everything the binary contains, in the Linux package and the macOS archive alike; its own `Comment`
+says how paragraphs are named and why libunwind has none.  `crates/quaffed/tests/packaging.rs`
+fails naming any linked crate without a paragraph, and checks the codec tables' paragraph
+(`encoding.md`) names the CPython release they were generated from.  The toolchain's parts are
+outside what the test reads, so are kept by hand: check musl's paragraph when the toolchain's musl
+target changes.
 
 When the test names a crate:
 
@@ -40,11 +41,38 @@ When the test names a crate:
 2. If an existing paragraph has exactly those holders and that licence, add `crates.io/NAME/*` to
    its `Files`; otherwise add a paragraph for it.
 3. If its licence is not yet carried, add a `License` paragraph with the text, or the
-   `/usr/share/common-licenses` path where Debian ships it.
+   `/usr/share/common-licenses` path where Debian ships it.  A Mac has no such directory, so for a
+   path, the macOS archive carries the text instead:
+   1. add it as `packaging/mac/<file>`, as `packaging/mac/LICENSE-APACHE` is;
+   2. end the paragraph with "In the macOS archive it is the file <file>.";
+   3. copy it into the archive in `scripts/build-mac`, and add it to the `files` it packs;
+   4. add it to the files `scripts/test-mac` expects the archive to hold.
+
+   `crates/quaffed/tests/packaging.rs` fails, naming the step, until each is done.
 4. When a crate offers a choice, use one the file already carries, and say what was offered in the
    paragraph's `Comment`.
 
-## Building it
+## The macOS archive
+
+`quaffed-<version>-macos-universal.tar.gz` holds one directory of the same name, and in it
+`quaff`, the copyright file, and the texts of the two licences that file only points to.
+
+- **One binary for Intel and Apple silicon**, so that whatever fetches it has one URL and one
+  checksum.  One archive for each was the alternative: half the download, and two of everything
+  for a Homebrew formula to keep in step.
+- **An archive, not an installer or an application bundle.**  It is what a Homebrew formula
+  installs from: one top-level directory, which Homebrew enters, and nothing to build.  The
+  binary links only the system's libraries, so Homebrew has nothing in it to rewrite.
+- **The signature is ad hoc**: it satisfies the kernel, which refuses an unsigned arm64 binary,
+  and names no developer.  Homebrew and `curl` do not mark what they download as quarantined, so
+  macOS does not ask for more.  **Accepted limitation:** a browser does mark it, and macOS can
+  then refuse to open it.  Signing as a known developer and notarising needs a paid Apple
+  account and its credentials in the release.
+- **It keeps macOS's own allocator**; mimalloc is there for musl.
+- **The file's name does not say whether a release is a pre-release**, as the `.deb`'s does not.
+  The GitHub release's own flag does, and whatever publishes the archive reads it there.
+
+## Building the Linux package
 
 ```bash
 sudo apt-get install musl-tools lintian
@@ -72,10 +100,27 @@ publishing it again is the only way there, and refusing would need its own check
 already succeeded; the checklist's step 4 says to re-run only the failed jobs, which attach the
 packages already built.
 
+## Building the macOS archive
+
+```bash
+scripts/build-mac --dev universal             # a development build, on a Mac
+scripts/test-mac target/mac/quaffed-*.tar.gz  # unpack it and run it
+```
+
+`scripts/build-mac`'s header and comments say how it builds.  It needs Xcode's command line tools.
+
+- **Both architectures are built on one Mac**, since Apple's toolchain compiles for either and no
+  second one is needed.  Rust needs its standard library for each, which rustup installs.  With a
+  Rust that has only its own Mac's, build that architecture alone, as
+  `scripts/build-mac --dev arm64` or `x86_64`.
+- **If rustup comes from Homebrew, put its bin directory first on `PATH`** for a universal build:
+  `PATH="$(brew --prefix rustup)/bin:$PATH" scripts/build-mac --dev universal`.  The script says
+  so when the Rust it finds cannot build an architecture.
+
 ## CI
 
-`.github/workflows/package.yaml` builds both packages on every pull request and runs the package
-install test on each; its header says how.  Its jobs are meant to be required status checks
+`.github/workflows/package.yaml` builds every package on every pull request and runs each one's
+test; its header says how.  Its jobs are meant to be required status checks
 (`workspace.md`), and `release.yaml` calls it, so a package is installed and run before it can
 ship.
 
@@ -84,9 +129,15 @@ ship.
 `scripts/test-deb PACKAGE` checks that a built package installs and runs, on every pull request and
 before every release, in the *Debian package* job.  Its header, and that of
 `packaging/deb/install-test/check`, which runs in each container, say how.  The check installs
-the package, checks its version and path, runs `quaff --help`, checks a debug-only option is
-refused as unknown (the pausing section of `testing.md`), and runs searches whose results are
-known, so a binary that runs but answers wrongly fails.  A failure names the step.
+the package and checks its version, then hands over to `packaging/check-quaff`.  A failure names
+the step.
+
+**`packaging/check-quaff` is what every package's test asks of the `quaff` it installed**: that it
+is the one on `PATH`, prints its help and its version, refuses a debug-only option as unknown (the
+pausing section of `testing.md`), and answers searches whose results are known, so a binary that
+runs but answers wrongly fails.  It also makes an edit, then refuses one whose assertion fails
+without changing the file, which runs each platform's own way of writing.  A check that holds for
+any package belongs there.
 
 **The target distributions are the Dockerfiles in `packaging/deb/install-test/`**, each a single
 `FROM` pinned by digest; Dependabot refreshes the digest and never proposes another release.  For
@@ -112,6 +163,22 @@ Locally, `test-deb` needs docker on a host of the package's architecture;
 2. Run `scripts/test-deb` against it locally; CI runs every Dockerfile on both architectures.
 3. When Debian publishes a new stable release or Ubuntu a new long-term release, re-choose the
    current release this way.
+
+## The macOS archive's test
+
+`scripts/test-mac ARCHIVE` checks that a built archive unpacks and runs; its header says what it
+checks before handing over to `packaging/check-quaff`.  It can run only the half of the binary that
+is for the Mac it is on, so CI runs it on an Apple silicon Mac, in the job that builds the archive,
+and again on an Intel one; each job's comment names its runner and says why.
+
+**It has a negative test on every run**: in the build job, `scripts/break-mac` builds two broken
+copies, and the job fails unless `test-mac` fails each at the expected step.
+
+macOS runners are scarce, so CI asks for as few as it can, and a pull request's newer push cancels
+the package workflow's run for the older one.
+
+It does not install with Homebrew: the formula is in the tap, `L337-org/homebrew-tap`, and so is
+testing it.
 
 ## Releasing
 
