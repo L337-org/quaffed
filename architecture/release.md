@@ -4,10 +4,10 @@ A release ships a `.deb` for `amd64` and `arm64` and one archive for macOS, atta
 release.  The organisation's APT aggregator, `L337-org/apt`, publishes the `.deb`s from there,
 keeping a release marked pre-release out of its main repository; its README says where each goes
 and when.  The Homebrew tap, `L337-org/homebrew-tap`, publishes the macOS archive the same way;
-its README says which formula each release goes into.  Nothing here pushes to either.  Once the packages are attached, the release workflow starts both through the
-shared attach action's dispatch inputs, with the organisation's publishing App's secrets; that
-action's README says what token it uses.
-`crates/quaffed/tests/release_workflow.rs` holds the inputs.
+its README says which formula each release goes into.  Nothing here pushes to either.  Once the
+packages are attached, the release workflow starts both through the shared attach action's
+dispatch inputs, with the organisation's publishing App's secrets; that action's README says what
+token it uses.  `crates/quaffed/tests/release_workflow.rs` holds the inputs.
 
 ## What is in the Linux package
 
