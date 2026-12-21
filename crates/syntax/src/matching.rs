@@ -2037,7 +2037,9 @@ impl<'p, 't> Matcher<'p, 't> {
     /// to that very node when the node is matched again: compared only by code, it could bind an
     /// earlier node with equal code, and the names kept would then be the captures of another
     /// way.  So it is pinned there, as [`Asked::again`] pins a tested name, and the node is
-    /// matched again by plain backtracking.
+    /// matched again by plain backtracking.  A name first written inside the node but bound to a
+    /// node outside it was bound by a found item, which is matched before the items written
+    /// ahead of it ([`views`]); inside the node it was only compared, and is again.
     fn keep_within(&self, wanted: NodeId, node: NodeId, bindings: &mut Bindings) {
         // A name used more than once inside the node is listed once for each use.
         let mut kept: Vec<usize> = self
@@ -2051,7 +2053,7 @@ impl<'p, 't> Matcher<'p, 't> {
             return;
         }
         let mut again = bindings.clone();
-        let firsts = self.first_used_within(wanted, bindings);
+        let firsts = self.first_used_within(wanted, node, bindings);
         let found = if firsts.is_empty() {
             self.node(wanted, node, &mut again)
         } else {
@@ -2080,8 +2082,13 @@ impl<'p, 't> Matcher<'p, 't> {
     }
 
     /// Each slot compared whose name is first used inside `wanted`, with the node `bindings` bind
-    /// it to there, where it is bound to one node.
-    fn first_used_within(&self, wanted: NodeId, bindings: &Bindings) -> Vec<(usize, NodeId)> {
+    /// it to, where that is one node within `node`, the code `wanted` matched.
+    fn first_used_within(
+        &self,
+        wanted: NodeId,
+        node: NodeId,
+        bindings: &Bindings,
+    ) -> Vec<(usize, NodeId)> {
         let outer = self.shape.range(wanted);
         let mut firsts = Vec::new();
         let mut seen = Vec::new();
@@ -2100,11 +2107,18 @@ impl<'p, 't> Matcher<'p, 't> {
                 && outer.start <= range.start
                 && range.end <= outer.end
                 && let Some(Bound::Node(bound)) = &bindings[slot]
+                && self.holds(node, *bound)
             {
                 firsts.push((slot, *bound));
             }
         }
         firsts
+    }
+
+    /// Whether `inner` is `outer` or lies in its subtree in the code.
+    fn holds(&self, outer: NodeId, inner: NodeId) -> bool {
+        // Nodes are stored in pre-order, so a subtree is the run from its root to `after`.
+        outer.0 <= inner.0 && inner.0 < self.target.node(outer).after
     }
 
     /// The slot of `hole`'s name if the name is compared, not only kept: the only slots that
@@ -5805,6 +5819,25 @@ mod trees {
         assert_eq!(one.costly_with(&["a"]), None);
         let (small, large) = (work(&one, 128), work(&one, 256));
         assert!(large < 5 * small, "{small} then {large}");
+    }
+
+    /// A found item is matched before the items written ahead of it, so `$a` is bound inside
+    /// the found item first, and only compared in the node before it.  That node is matched
+    /// again to keep `$p` with `$a` as it stands, not pinned to a node it does not hold.
+    #[test]
+    fn a_name_bound_by_a_found_item_is_kept_from_a_node_before_it() {
+        assert_eq!(
+            captured_with_left_out(
+                "(D (=k $a $p...) (=k x $~a) $q...)",
+                "(D (=k y (g x)) x [(=k x y)])",
+                &["a", "p", "q"]
+            ),
+            [[
+                ("y".to_owned(), Vec::new()),
+                ("x".to_owned(), Vec::new()),
+                ("x".to_owned(), Vec::new()),
+            ]]
+        );
     }
 
     /// A node asked for its ways: each is one length of `$a`, and the one `g` needs is the
