@@ -2117,14 +2117,8 @@ impl<'p, 't> Matcher<'p, 't> {
 
     /// Whether `inner` is `outer` or lies in its subtree in the code.
     fn holds(&self, outer: NodeId, inner: NodeId) -> bool {
-        if outer == inner {
-            return true;
-        }
-        let range = self.target.range(inner);
-        self.target.children(outer).any(|child| {
-            let own = self.target.range(child);
-            own.start <= range.start && range.end <= own.end && self.holds(child, inner)
-        })
+        // Nodes are stored in pre-order, so a subtree is the run from its root to `after`.
+        outer.0 <= inner.0 && inner.0 < self.target.node(outer).after
     }
 
     /// The slot of `hole`'s name if the name is compared, not only kept: the only slots that
