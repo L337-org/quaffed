@@ -15,7 +15,7 @@ use ruff_python_ast::token::Tokens;
 use ruff_python_ast::visitor::source_order::{
     SourceOrderVisitor, TraversalSignal, walk_body, walk_node,
 };
-use ruff_python_ast::{AnyNodeRef, Stmt};
+use ruff_python_ast::{AnyNodeRef, PatternOrKeyword, Stmt};
 use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::{Ranged, TextRange};
 
@@ -128,13 +128,12 @@ impl<'a> SourceOrderVisitor<'a> for Lists<'_> {
             AnyNodeRef::PatternMatchSequence(sequence) => {
                 self.push(sequence.patterns.iter().map(ranged));
             }
-            AnyNodeRef::PatternArguments(arguments) => self.push(
-                arguments
-                    .patterns
-                    .iter()
-                    .map(ranged)
-                    .chain(arguments.keywords.iter().map(ranged)),
-            ),
+            AnyNodeRef::PatternArguments(arguments) => {
+                self.push(arguments.items.iter().map(|item| match item {
+                    PatternOrKeyword::Pattern(pattern) => ranged(pattern),
+                    PatternOrKeyword::Keyword(keyword) => ranged(keyword),
+                }));
+            }
             AnyNodeRef::PatternMatchOr(or) => self.push(or.patterns.iter().map(ranged)),
             _ => {}
         }
