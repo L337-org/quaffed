@@ -1600,9 +1600,8 @@ struct Place {
 /// parts that let the rest match, as backtracking would.  Where the list has a sequence, or a
 /// node inside it can bind names in more than one way, the outcome of matching its rest from each
 /// pair of places - a part of the pattern, a part of the code - is remembered, with the bindings
-/// it made, so that no pair is worked out twice.  The
-/// outcome depends only on the pair and on what the names the rest uses are bound to, so those
-/// are part of what it is remembered by.
+/// it made, so that no pair is worked out twice.  The outcome depends only on the pair and on
+/// what the names the rest uses are bound to, so those are part of what it is remembered by.
 ///
 /// Three further steps skip what cannot match.  A sequence stops only where the fixed code after
 /// it could stand, found once per list as a match would find it but with every hole matching
@@ -6180,7 +6179,7 @@ mod trees {
     fn a_fixed_list_around_a_sequence_is_worked_out_once() {
         for text in [
             "(D $... $... x (g (g $... $p... x $q...) (g $p... x)))",
-            // As the nightly run found it.
+            // The same shape among names and items found by their keys.
             "(D y $b $... (=k y $b) $~... $... x (=k $a y) \
              (g (=k $a $b) (=k y (g $... $p... x $q...)) x (g (g x) $p... x)))",
         ] {
