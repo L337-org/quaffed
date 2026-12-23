@@ -182,7 +182,10 @@ To act on a nightly failure:
    `.proptest-regressions` file beside the test file for one under `tests/`.
 3. If the artefact is missing, `PROPTEST_RNG_SEED=<seed> cargo test --release -p <crate> <test>`
    draws the same cases again.
-4. Fix the cause, and commit the regressions line with the fix.
+4. If the error says the round was still running, a case never finished, so proptest saved
+   nothing.  The log names the test that "has been running for over 60 seconds": replay it as in
+   step 3, printing each case before it runs, and hold the one that hangs with a named test.
+5. Fix the cause, and commit the regressions line with the fix.
 
 ## The coverage ratchet
 

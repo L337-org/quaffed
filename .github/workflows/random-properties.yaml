@@ -37,7 +37,12 @@ jobs:
       - name: Build the tests
         run: cargo test --workspace --locked --release --no-run
 
+      # Each round has its own time limit, many times what one takes, so a case that never
+      # finishes fails its round and names the seed.  The job's limit would cancel the run
+      # instead, which reports no seed.
       - name: Properties hold from fresh seeds
+        env:
+          ROUND_MINUTES: '5'
         run: |
           end=$((SECONDS + 35 * 60))
           round=0
@@ -46,8 +51,14 @@ jobs:
             seed=$(od -An -N8 -tu8 /dev/urandom | tr -d ' ')
             echo "::group::round $round, PROPTEST_RNG_SEED=$seed"
             status=0
-            PROPTEST_RNG_SEED="$seed" cargo test --workspace --locked --release || status=$?
+            PROPTEST_RNG_SEED="$seed" timeout --kill-after=10s "${ROUND_MINUTES}m" \
+              cargo test --workspace --locked --release || status=$?
             echo "::endgroup::"
+            # 124 where the round ended when asked to, 137 where it had to be killed.
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::error::round $round was still running after $ROUND_MINUTES minutes from PROPTEST_RNG_SEED=$seed; the last test the log says has been running for over 60 seconds is the one to replay, and no case was saved"
+              exit "$status"
+            fi
             if [ "$status" -ne 0 ]; then
               echo "::error::a property failed in round $round from PROPTEST_RNG_SEED=$seed; the regressions artefact holds the case it saved"
               exit "$status"
