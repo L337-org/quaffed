@@ -759,14 +759,6 @@ fn views<'t>(
     out
 }
 
-/// Whether two ways of binding names bind each to the same place.
-fn same_way(a: &[(usize, Bound)], b: &[(usize, Bound)]) -> bool {
-    a.len() == b.len()
-        && a.iter()
-            .zip(b)
-            .all(|((x, one), (y, other))| x == y && one.key() == other.key())
-}
-
 /// Calls `found` with each way of choosing, for each list of `candidates` in order, one place
 /// no earlier list's choice took, earlier places first.
 fn every_way(candidates: &[Vec<usize>], taken: &mut Vec<usize>, found: &mut dyn FnMut(&[usize])) {
@@ -1605,11 +1597,11 @@ struct Place {
 /// run of statements a pattern of several is, which a match takes from wherever it starts.
 ///
 /// **How it is matched.**  The parts are matched in order, a sequence hole taking the fewest
-/// parts that let the rest match, as backtracking would.  Where the list has a sequence, the
-/// outcome of matching its rest from each pair of places - a part of the pattern, a part of the
-/// code - is remembered, with the bindings it made, so that no pair is worked out twice.  The
-/// outcome depends only on the pair and on what the names the rest uses are bound to, so those
-/// are part of what it is remembered by.
+/// parts that let the rest match, as backtracking would.  Where the list has a sequence, or a
+/// node inside it can bind names in more than one way, the outcome of matching its rest from each
+/// pair of places - a part of the pattern, a part of the code - is remembered, with the bindings
+/// it made, so that no pair is worked out twice.  The outcome depends only on the pair and on
+/// what the names the rest uses are bound to, so those are part of what it is remembered by.
 ///
 /// Three further steps skip what cannot match.  A sequence stops only where the fixed code after
 /// it could stand, found once per list as a match would find it but with every hole matching
@@ -1637,9 +1629,8 @@ struct List<'p> {
     /// Whether a match must take every part, as in a node's parts, rather than stop where the
     /// pattern does, as a run of statements does.
     whole: bool,
-    /// Whether any part is a sequence hole or may be left out, without which nothing is worth
-    /// remembering and the parts match one for one.
-    sequences: bool,
+    /// Whether it can match in more than one way, and where that comes from.
+    varies: Varies,
     /// Whether any part is an item found by its key, so that the code's parts are seen as
     /// [`views`] puts them.
     keyed: bool,
@@ -1657,6 +1648,20 @@ struct List<'p> {
     /// For each part, the slots of the names it can bind in more than one way that are used
     /// after it ([`exported`]): empty for most, whose first match is final.
     exports: Vec<Vec<usize>>,
+}
+
+/// Whether a list can match in more than one way, so that its outcomes are worth remembering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Varies {
+    /// It cannot: its parts match one for one, each in one way.
+    Never,
+    /// Its parts match one for one, but a node among them can bind names in more than one way
+    /// ([`Pattern::binds_more_than_one_way`]).  Each of those ways is tried against the rest, so
+    /// a list of fixed parts can cost as much as one with a sequence, and a sequence outside it
+    /// can ask for it from every place it could stop.
+    Inside,
+    /// A part is a sequence hole or may be left out.
+    Itself,
 }
 
 /// A pattern and the arena it is matched against, with what has been worked out so far.
@@ -2289,20 +2294,37 @@ impl<'p, 't> Matcher<'p, 't> {
                 .any(|child| self.pattern.found_by_key(child)),
             Within::Run => false,
         };
+        let varies = self.varies(&wanted, &optional);
         let made = Rc::new(List {
-            keyed,
-            exports,
-            segments,
-            sequences: wanted.iter().any(sequence) || optional.contains(&true),
-            skips,
             wanted,
             whole,
+            varies,
+            keyed,
             uses,
             segment_end,
             settled,
+            segments,
+            skips,
+            exports,
         });
         self.lists.borrow_mut()[index] = Some(Rc::clone(&made));
         made
+    }
+
+    /// Whether a list of the parts `wanted`, of which a match may leave out those `optional`
+    /// says, can match in more than one way.
+    fn varies(&self, wanted: &[Part<'_>], optional: &[bool]) -> Varies {
+        let inside = |part: &Part<'_>| match part {
+            Part::Child(child) => self.pattern.binds_more_than_one_way(*child),
+            Part::Token(_) => false,
+        };
+        if wanted.iter().any(|part| is_sequence(self.pattern, part)) || optional.contains(&true) {
+            Varies::Itself
+        } else if wanted.iter().any(inside) {
+            Varies::Inside
+        } else {
+            Varies::Never
+        }
     }
 
     fn node(&self, wanted: NodeId, node: NodeId, bindings: &mut Bindings) -> bool {
@@ -2360,37 +2382,34 @@ impl<'p, 't> Matcher<'p, 't> {
             // A node with a value holds no hole, so it has no names to export.
             return Vec::new();
         }
-        let mut out: Vec<Vec<(usize, Bound)>> = Vec::new();
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
         for (owner, available) in self.available(wanted, node) {
             let place = Place {
                 owner,
                 from: 0,
                 limit: available.len(),
             };
-            for (way, _) in self
-                .ways(
-                    Within::Node(wanted),
-                    place,
-                    &available,
-                    0,
-                    bindings.clone(),
-                    exports,
-                )
-                .iter()
-            {
-                let way: Vec<(usize, Bound)> = way
-                    .iter()
-                    .zip(exports)
-                    .filter_map(|(bound, &slot)| bound.clone().map(|bound| (slot, bound)))
-                    .collect();
-                // Another way of seeing the code may bind the names the same: the first found
-                // is the one preferred.
-                if !out.iter().any(|earlier| same_way(earlier, &way)) {
-                    out.push(way);
-                }
-            }
+            let ways = self.ways(
+                Within::Node(wanted),
+                place,
+                &available,
+                0,
+                bindings.clone(),
+                exports,
+            );
+            // Another way of seeing the code may bind the names the same: the first found is the
+            // one preferred.
+            self.extend(&mut out, &mut seen, (bindings, bindings), exports, &ways);
         }
-        out
+        out.into_iter()
+            .map(|(way, _)| {
+                way.into_iter()
+                    .zip(exports)
+                    .filter_map(|(bound, &slot)| bound.map(|bound| (slot, bound)))
+                    .collect()
+            })
+            .collect()
     }
 
     /// Every way the list's parts from `at` onwards match the code from `place.from` that binds
@@ -2709,15 +2728,16 @@ impl<'p, 't> Matcher<'p, 't> {
         bindings: &mut Bindings,
     ) -> Option<usize> {
         let list = self.list_of(within);
-        let remembered = (self.remember.get() && list.sequences).then(|| Remembered {
-            within,
-            place,
-            at,
-            bound: list.uses[at]
-                .iter()
-                .map(|&slot| bindings[slot].as_ref().map(Bound::key))
-                .collect(),
-        });
+        let remembered =
+            (self.remember.get() && list.varies != Varies::Never).then(|| Remembered {
+                within,
+                place,
+                at,
+                bound: list.uses[at]
+                    .iter()
+                    .map(|&slot| bindings[slot].as_ref().map(Bound::key))
+                    .collect(),
+            });
         let table = |key: &Remembered| {
             if key.bound.iter().any(Option::is_some) {
                 &self.bound_outcomes
@@ -3033,7 +3053,7 @@ impl<'p, 't> Matcher<'p, 't> {
         if seen.is_empty() {
             return false;
         }
-        if list.sequences {
+        if list.varies == Varies::Itself {
             return true;
         }
         if list.wanted.is_empty() && seen.iter().all(|(_, available)| available.is_empty()) {
@@ -6150,6 +6170,25 @@ mod trees {
         assert_eq!(compiled.costly(), None);
         let work = work_over(&compiled, &growth_targets(text), &[]);
         assert!(!steep(&work[..2]), "{work:?}");
+    }
+
+    /// A list of fixed parts is worked out once however many places outside it ask, where a node
+    /// inside it can bind a name in more than one way: otherwise every stop of a sequence outside
+    /// it tries all of those ways again, and the search grows with the cube of the code.
+    #[test]
+    fn a_fixed_list_around_a_sequence_is_worked_out_once() {
+        for text in [
+            "(D $... $... x (g (g $... $p... x $q...) (g $p... x)))",
+            // The same shape among names and items found by their keys.
+            "(D y $b $... (=k y $b) $~... $... x (=k $a y) \
+             (g (=k $a $b) (=k y (g $... $p... x $q...)) x (g (g x) $p... x)))",
+        ] {
+            let compiled = super::trees::pattern(text);
+            assert_eq!(compiled.costly(), None, "{text}");
+            for pair in work_over(&compiled, &growth_targets(text), &[]).chunks(2) {
+                assert!(!steep(pair), "{text}: {pair:?}");
+            }
+        }
     }
 
     /// The matcher's work searching each of `built` for `compiled`, testing `tested`, with every
