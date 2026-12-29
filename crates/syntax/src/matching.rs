@@ -2979,7 +2979,6 @@ impl<'p, 't> Matcher<'p, 't> {
             return None;
         }
         // Stopped only where the fixed code after the sequence stands, nearest first.
-        let segment = next..list.segment_end[next];
         let stands = self.stands(within, list, next, place.owner, available);
         let first = stands.partition_point(|&start| start <= place.from);
         for &start in &stands[first..] {
@@ -2995,8 +2994,7 @@ impl<'p, 't> Matcher<'p, 't> {
                 from: start,
                 ..place
             };
-            let Some(after_code) =
-                self.fixed(list, within, segment.clone(), stood, available, bindings)
+            let Some(after_code) = self.fixed(list, within, next, stood, available, bindings)
             else {
                 continue;
             };
@@ -3102,27 +3100,29 @@ impl<'p, 't> Matcher<'p, 't> {
                 })
     }
 
-    /// Where the fixed parts `list.wanted[segment]`, which hold no sequence, end where they match
-    /// from `place.from`: `None` if no way of binding the names they bind lets all of them match
-    /// there.
+    /// Where the fixed code `list.wanted[at..]` up to the next sequence ends where it matches from
+    /// `place.from`: `None` if no way of binding the names it binds lets all of it match there.
     ///
-    /// Where a node among them can bind a name in more than one way, the answer is remembered, as
+    /// Where a node in it can bind a name in more than one way, the answer is remembered, as
     /// [`Matcher::list`] remembers an outcome and by the same key: every place a sequence before
-    /// them could start asks for it, and so does every way of binding a name that nothing after
-    /// it reads, and [`Cost`] counts it as worked out once.
+    /// it could start asks for it, and so does every way of binding a name that nothing after
+    /// reads, and [`Cost`] counts it as worked out once.
     fn fixed(
         &self,
         list: &List<'p>,
         within: Within,
-        segment: Range<usize>,
+        at: usize,
         place: Place,
         available: &[Part<'t>],
         bindings: &Bindings,
     ) -> Option<usize> {
-        if list.exports[segment.clone()].iter().all(Vec::is_empty) {
-            return self.fixed_step(list, within, segment, place, available, bindings);
+        let varies = list.exports[at..list.segment_end[at]]
+            .iter()
+            .any(|exports| !exports.is_empty());
+        if !self.remember.get() || !varies {
+            return self.fixed_step(list, within, at, place, available, bindings);
         }
-        let key = Remembered::new(list, within, place, segment.start, bindings);
+        let key = Remembered::new(list, within, place, at, bindings);
         let table = if key.reads_a_binding() {
             &self.bound_fixed_ends
         } else {
@@ -3131,7 +3131,7 @@ impl<'p, 't> Matcher<'p, 't> {
         if let Some(&known) = table.borrow().get(&key) {
             return known;
         }
-        let end = self.fixed_step(list, within, segment, place, available, bindings);
+        let end = self.fixed_step(list, within, at, place, available, bindings);
         table.borrow_mut().insert(key, end);
         end
     }
@@ -3141,7 +3141,7 @@ impl<'p, 't> Matcher<'p, 't> {
         &self,
         list: &List<'p>,
         within: Within,
-        segment: Range<usize>,
+        at: usize,
         place: Place,
         available: &[Part<'t>],
         bindings: &Bindings,
@@ -3150,7 +3150,7 @@ impl<'p, 't> Matcher<'p, 't> {
         self.work.set(self.work.get() + 1);
         let mut bindings = bindings.clone();
         let mut from = place.from;
-        for at in segment.clone() {
+        for at in at..list.segment_end[at] {
             let here = available[..place.limit].get(from).copied()?;
             let matched = match (list.wanted[at], here) {
                 (Part::Token(token), Part::Token(other)) => {
@@ -3174,8 +3174,7 @@ impl<'p, 't> Matcher<'p, 't> {
                             for (slot, bound) in way {
                                 attempt[slot] = Some(bound);
                             }
-                            let rest_of = at + 1..segment.end;
-                            self.fixed(list, within, rest_of, rest, available, &attempt)
+                            self.fixed(list, within, at + 1, rest, available, &attempt)
                         });
                 }
                 (Part::Child(child), Part::Child(node)) => self.node(child, node, &mut bindings),
