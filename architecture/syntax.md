@@ -131,8 +131,8 @@ in its compiler:
 ### What the cost check counts
 
 `Cost` follows the matcher's own shortcuts and memories (`List`, `Codes`, `Common`, `Joint`,
-`Matcher::node_ways`, `Matcher::ways`).  **How long each memory is kept is part of what the cost
-check counts, so a change to either is a change to both.**
+`Matcher::fixed`, `Matcher::node_ways`, `Matcher::ways`).  **How long each memory is kept is part
+of what the cost check counts, so a change to either is a change to both.**
 
 - The ways a rest can bind (`Matcher::ways`) are kept for every start among one node's parts,
   not per start: that makes a `where` over a run quadratic in time rather than cubic, at the

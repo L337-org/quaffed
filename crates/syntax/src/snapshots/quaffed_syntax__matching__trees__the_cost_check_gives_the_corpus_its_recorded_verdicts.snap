@@ -2,8 +2,8 @@
 source: crates/syntax/src/matching.rs
 expression: out
 ---
-$_ $_ y $q... $b | alone: ok 38 110 35 107 | b: ok 127 835 35 107
-$_ $q... x (g $_ y y) | alone: ok 61 205 22 70
+$_ $_ y $q... $b | alone: ok 39 111 35 107 | b: ok 128 836 35 107
+$_ $q... x (g $_ y y) | alone: ok 69 237 22 70
 $_ (g $p... $...) | alone: ok 22 70
 $_ (g (g $_ $_)) $p... $p... (g x (g $a) (g $b)) | alone: together at 7 $p... 70 214 45 141 | a: together at 7 $p... 116 332 45 141 | b: together at 7 $p... 116 332 45 141 | a b: together at 7 $p... 116 332 45 141
 $_ (g x x) | alone: ok 8 8 6 6
@@ -11,118 +11,118 @@ $_ (g x) | alone: ok 7 7 5 5
 $_ (g y) x | alone: ok 10 10 9 9
 $_ x | alone: ok 5 5 4 4
 $_ x $a y x | alone: ok 17 17 15 15 | a: ok 28 28 15 15
-$_ x (g y x $... y) y $_ y | alone: ok 23 23 22 22
+$_ x (g y x $... y) y $_ y | alone: ok 24 24 23 23
 $_ x x x y | alone: ok 17 17 16 16
 $_ x y x | alone: ok 12 12 10 10
 $_ y $a x x (g $q... y $a (g $q... x)) | alone: ok 50 122 50 122 | a: ok 63 135 50 122
 $_ y y | alone: ok 9 9 7 7
 $a $_ (g y (g y) x x) (g (g y) (g x x x x) y) (g (g $a x)) | alone: ok 44 44 41 41 | a: ok 80 80 41 41
-$a $b (g $... (g $q... y $a)) ; x x | alone: ok 28 28 27 27 | a: ok 40 40 27 27 | b: ok 40 40 27 27 | a b: ok 40 40 27 27
-$a $b x $p... ; $a | alone: ok 92 332 81 321 | a: ok 261 1773 198 1614 | b: ok 261 1773 198 1614 | a b: ok 261 1773 198 1614
-$a $q... y y | alone: ok 25 73 22 70 | a: ok 65 209 22 70
-$a (g (g y $b) $b) $q... $_ | alone: ok 33 81 24 72 | a: ok 86 254 24 72 | b: ok 86 254 24 72 | a b: ok 86 254 24 72
+$a $b (g $... (g $q... y $a)) ; x x | alone: ok 30 30 29 29 | a: ok 42 42 29 29 | b: ok 42 42 29 29 | a b: ok 42 42 29 29
+$a $b x $p... ; $a | alone: ok 100 364 88 352 | a: ok 269 1805 205 1645 | b: ok 269 1805 205 1645 | a b: ok 269 1805 205 1645
+$a $q... y y | alone: ok 33 105 22 70 | a: ok 73 241 22 70
+$a (g (g y $b) $b) $q... $_ | alone: ok 34 82 24 72 | a: ok 87 255 24 72 | b: ok 87 255 24 72 | a b: ok 87 255 24 72
 $a x | alone: ok 5 5 4 4 | a: ok 10 10 4 4
 $a x $b x | alone: ok 14 14 12 12 | a: ok 23 23 12 12 | b: ok 23 23 12 12 | a b: ok 23 23 12 12
-$a x $q... $b y | alone: ok 37 109 34 106 | a: ok 100 340 34 106 | b: ok 100 340 34 106 | a b: ok 100 340 34 106
+$a x $q... $b y | alone: ok 45 141 34 106 | a: ok 108 372 34 106 | b: ok 108 372 34 106 | a b: ok 108 372 34 106
 $a x ; x y | alone: ok 12 12 11 11 | a: ok 22 22 11 11
 $a x x | alone: ok 9 9 7 7 | a: ok 16 16 7 7
 $a x y x x (g y x ; x) | alone: ok 24 24 22 22 | a: ok 42 42 22 22
 $a y | alone: ok 5 5 4 4 | a: ok 10 10 4 4
 $a y $a y x | alone: ok 20 20 18 18 | a: ok 33 33 18 18
-$a y $q... (g x) x (g x y $b (g y)) | alone: ok 49 97 27 75 | a: ok 90 186 27 75 | b: ok 90 186 27 75 | a b: ok 90 186 27 75
-$a y (g (g $... x) x x) | alone: ok 29 77 27 75 | a: ok 36 84 27 75
+$a y $q... (g x) x (g x y $b (g y)) | alone: ok 50 98 27 75 | a: ok 91 187 27 75 | b: ok 91 187 27 75 | a b: ok 91 187 27 75
+$a y (g (g $... x) x x) | alone: ok 37 109 35 107 | a: ok 44 116 35 107
 $a y x | alone: ok 8 8 7 7 | a: ok 15 15 7 7
-$a y x (g $q... y y) y x | alone: ok 23 23 21 21 | a: ok 36 36 21 21
+$a y x (g $q... y y) y x | alone: ok 24 24 22 22 | a: ok 37 37 22 22
 $a y y x | alone: ok 12 12 11 11 | a: ok 21 21 11 11
-$b $a y (g $p... y) | alone: ok 16 16 13 13 | a: ok 25 25 13 13 | b: ok 25 25 13 13 | a b: ok 25 25 13 13
-$b $p... $q... y y | alone: together at 3 $q... 59 203 38 134 | b: together at 3 $q... 174 654 38 134
+$b $a y (g $p... y) | alone: ok 17 17 13 13 | a: ok 26 26 13 13 | b: ok 26 26 13 13 | a b: ok 26 26 13 13
+$b $p... $q... y y | alone: together at 3 $q... 74 266 38 134 | b: together at 3 $q... 189 717 38 134
 $b $q... $q... (g (g x)) y | alone: together at 3 $q... 176 1820 38 134 | b: together at 3 $q... 312 3108 38 134
-$b $q... y y ; x | alone: ok 29 77 24 72 | b: ok 73 217 24 72
+$b $q... y y ; x | alone: ok 37 109 24 72 | b: ok 81 249 24 72
 $b (g $_ $q...) $q... x x | alone: ok 57 177 56 176 | b: ok 100 292 56 176
-$b (g $p... $p... x) $... x | alone: ok 50 170 50 170 | b: ok 95 335 91 331
-$b (g x $...) $q... (g x x $b $a) | alone: ok 55 127 39 111 | a: third at 5 $q... 86 206 39 111 | b: ok 86 206 39 111 | a b: third at 5 $q... 86 206 39 111
+$b (g $p... $p... x) $... x | alone: ok 51 171 51 171 | b: ok 96 336 92 332
+$b (g x $...) $q... (g x x $b $a) | alone: ok 56 128 39 111 | a: third at 5 $q... 87 207 39 111 | b: ok 87 207 39 111 | a b: third at 5 $q... 87 207 39 111
 $b (g x (g $p... x) $q...) $p... $... $q... (g x $p... $p... $q...) | alone: together at 9 $... 310 1102 246 870 | b: together at 9 $... 436 1540 246 870
 $b (g y y $q...) $b (g $q...) $b | alone: ok 52 124 13 13 | b: ok 68 140 13 13
 $b (g y) | alone: ok 7 7 5 5 | b: ok 14 14 5 5
-$b ; $q... y (g $_ y (g $p... $b)) | alone: ok 79 271 23 71 | b: ok 105 345 23 71
+$b ; $q... y (g $_ y (g $p... $b)) | alone: ok 88 304 23 71 | b: ok 114 378 23 71
 $b ; y | alone: ok 6 6 5 5 | b: ok 12 12 5 5
 $b x | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 $b x y (g y $...) x | alone: ok 25 49 23 47 | b: ok 36 60 23 47
 $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
-(D $... $... $... $a y $...) | alone: ok 14 38 1 1 | a: ok 220 868 1 1
-(D $... $... $b (g $q...)) | alone: ok 14 38 | b: ok 84 300
-(D $... $... x x x x) | alone: ok 77 317 91 379
+(D $... $... $... $a y $...) | alone: ok 15 39 1 1 | a: ok 221 869 1 1
+(D $... $... $b (g $q...)) | alone: ok 15 39 | b: ok 85 301
+(D $... $... x x x x) | alone: ok 92 380 196 2332
 (D $... $...) | alone: ok 17 65
-(D $... $_ $... x) | alone: ok 33 129 31 127
-(D $... $_ (g $b x x y) ; x) | alone: ok 16 16 1 1 | b: ok 50 98 1 1
-(D $... $_) | alone: ok 17 65
-(D $... $a x ; (g $_ ; y)) | alone: ok 14 14 1 1 | a: ok 54 126 1 1
-(D $... $b y y x) | alone: ok 6 6 1 1 | b: ok 40 88 1 1
-(D $... $p... $... $a) | alone: ok 47 191 | a: ok 208 856
+(D $... $_ $... x) | alone: ok 49 193 46 190
+(D $... $_ (g $b x x y) ; x) | alone: ok 17 17 1 1 | b: ok 51 99 1 1
+(D $... $_) | alone: ok 25 97
+(D $... $a x ; (g $_ ; y)) | alone: ok 15 15 1 1 | a: ok 55 127 1 1
+(D $... $b y y x) | alone: ok 7 7 1 1 | b: ok 41 89 1 1
+(D $... $p... $... $a) | alone: ok 69 285 | a: ok 230 950
 (D $... $p... $p... y y) | alone: ok 63 243 1 1
 (D $... $p...) | alone: ok 17 65
 (D $... $q... $...) | alone: ok 25 97
-(D $... $q... $a) | alone: ok 32 128 | a: ok 98 386
-(D $... $q... y (g x $p... $...) (g $_ y (g $b $... ; $q...)) (g y)) | alone: ok 241 2101 1 1 | b: ok 862 9082 1 1
-(D $... (g $... x $_) $p... (g (g x x) y (g $_ $... x $p...)) $p...) | alone: ok 169 577 84 300
-(D $... (g $a) ; y (g (g x)) $q...) | alone: ok 26 50 1 1 | a: ok 80 200 1 1
-(D $... (g $a)) | alone: ok 7 7 | a: ok 23 47
-(D $... (g $b ; (g y $... x) (g $... $...)) y ; $p...) | alone: ok 53 173 1 1 | b: ok 101 317 1 1
-(D $... (g $p... $a (g $... x $a) y) x x $... x) | alone: ok 83 299 81 297 | a: ok 164 548 106 370
-(D $... (g $p... ; $a x) $b ; $_) | alone: ok 11 11 2 2 | a: ok 47 95 14 38 | b: ok 32 56 2 2 | a b: ok 47 95 14 38
-(D $... (g $p...) y (g $_ (g x x) x y)) | alone: ok 30 54 1 1
-(D $... (g (g y) x $b) $_) | alone: ok 16 16 1 1 | b: ok 39 63 1 1
-(D $... (g x $... (g $_)) y y $q...) | alone: ok 21 45 1 1
-(D $... (g x y x $q...) (g x) y $q...) | alone: ok 44 116 1 1
-(D $... (g x) x $a) | alone: ok 9 9 1 1 | a: ok 31 55 1 1
-(D $... (g x) x) | alone: ok 8 8 1 1
-(D $... (g y $... $_) (g x)) | alone: ok 26 74 1 1
-(D $... (g y $p... (g $a $_) $...) y) | alone: ok 22 46 1 1 | a: ok 66 186 1 1
-(D $... (g y $p...) $...) | alone: ok 21 69 2 2
-(D $... (g y (g y x) (g $_) x) y ; $...) | alone: ok 33 57 1 1
-(D $... (g y) x (g $q... $b)) | alone: ok 26 74 1 1 | b: ok 55 127 1 1
-(D $... (g y) y) | alone: ok 8 8 1 1
-(D $... ; $q... (g x y x) x (g $p... $_ x $p...)) | alone: ok 48 144 61 217
-(D $... ; $q...) | alone: ok 11 35
-(D $... ; (g (g x y) $_) (g $q... y (g y ; x) $b) y) | alone: ok 31 31 1 1 | b: ok 71 119 1 1
-(D $... ; ; $...) | alone: ok 12 36
-(D $... ; x) | alone: ok 4 4 1 1
-(D $... x (g y $... (g x) $a)) | alone: ok 13 13 3 3 | a: ok 51 123 14 38
-(D $... x ; $...) | alone: ok 12 36 1 1
-(D $... x ; (g y (g x x $a x) $...)) | alone: ok 21 45 7 7 | a: ok 52 124 7 7
-(D $... x x x) | alone: ok 33 129 29 125
-(D $... x y x) | alone: ok 5 5 1 1
-(D $... x) | alone: ok 17 65 15 63
-(D $... y $... $a $a $...) | alone: ok 25 73 1 1 | a: ok 362 2954 1 1
-(D $... y $... ; $b) | alone: ok 6 6 1 1 | b: ok 49 145 1 1
-(D $... y (g $... x y) x) | alone: ok 9 9 1 1
-(D $... y (g $...) ; y) | alone: ok 15 39 1 1
-(D $... y (g x x $_) (g y y x $...) x) | alone: ok 26 50 1 1
-(D $... y (g y x $b x) $a (g x (g x $...) $q... $p...) $b) | alone: ok 50 122 9 9 | a: ok 83 179 9 9 | b: ok 83 179 9 9 | a b: ok 83 179 9 9
-(D $... y x $_) | alone: ok 5 5 1 1
-(D $... y x) | alone: ok 4 4 1 1
-(D $... y y $_ $p...) | alone: ok 13 37 1 1
-(D $... y y y (g $q... $q...)) | alone: ok 23 71 1 1
-(D $... y y) | alone: ok 4 4 1 1
-(D $... y) | alone: ok 3 3 1 1
+(D $... $q... $a) | alone: ok 47 191 | a: ok 113 449
+(D $... $q... y (g x $p... $...) (g $_ y (g $b $... ; $q...)) (g y)) | alone: ok 249 2133 1 1 | b: ok 862 9082 1 1
+(D $... (g $... x $_) $p... (g (g x x) y (g $_ $... x $p...)) $p...) | alone: ok 186 642 109 397
+(D $... (g $a) ; y (g (g x)) $q...) | alone: ok 27 51 1 1 | a: ok 81 201 1 1
+(D $... (g $a)) | alone: ok 8 8 | a: ok 24 48
+(D $... (g $b ; (g y $... x) (g $... $...)) y ; $p...) | alone: ok 62 206 1 1 | b: ok 111 351 1 1
+(D $... (g $p... $a (g $... x $a) y) x x $... x) | alone: ok 101 365 98 362 | a: ok 182 614 123 435
+(D $... (g $p... ; $a x) $b ; $_) | alone: ok 13 13 3 3 | a: ok 49 97 15 39 | b: ok 34 58 3 3 | a b: ok 49 97 15 39
+(D $... (g $p...) y (g $_ (g x x) x y)) | alone: ok 31 55 1 1
+(D $... (g (g y) x $b) $_) | alone: ok 17 17 1 1 | b: ok 40 64 1 1
+(D $... (g x $... (g $_)) y y $q...) | alone: ok 23 47 1 1
+(D $... (g x y x $q...) (g x) y $q...) | alone: ok 46 118 1 1
+(D $... (g x) x $a) | alone: ok 10 10 1 1 | a: ok 32 56 1 1
+(D $... (g x) x) | alone: ok 9 9 1 1
+(D $... (g y $... $_) (g x)) | alone: ok 35 107 1 1
+(D $... (g y $p... (g $a $_) $...) y) | alone: ok 24 48 1 1 | a: ok 68 188 1 1
+(D $... (g y $p...) $...) | alone: ok 22 70 3 3
+(D $... (g y (g y x) (g $_) x) y ; $...) | alone: ok 34 58 1 1
+(D $... (g y) x (g $q... $b)) | alone: ok 35 107 1 1 | b: ok 57 129 1 1
+(D $... (g y) y) | alone: ok 9 9 1 1
+(D $... ; $q... (g x y x) x (g $p... $_ x $p...)) | alone: ok 50 146 63 219
+(D $... ; $q...) | alone: ok 12 36
+(D $... ; (g (g x y) $_) (g $q... y (g y ; x) $b) y) | alone: ok 33 33 1 1 | b: ok 73 121 1 1
+(D $... ; ; $...) | alone: ok 13 37
+(D $... ; x) | alone: ok 5 5 1 1
+(D $... x (g y $... (g x) $a)) | alone: ok 15 15 4 4 | a: ok 53 125 15 39
+(D $... x ; $...) | alone: ok 13 37 1 1
+(D $... x ; (g y (g x x $a x) $...)) | alone: ok 22 46 8 8 | a: ok 54 126 8 8
+(D $... x x x) | alone: ok 41 161 36 156
+(D $... x y x) | alone: ok 6 6 1 1
+(D $... x) | alone: ok 25 97 22 94
+(D $... y $... $a $a $...) | alone: ok 27 75 1 1 | a: ok 364 2956 1 1
+(D $... y $... ; $b) | alone: ok 8 8 1 1 | b: ok 51 147 1 1
+(D $... y (g $... x y) x) | alone: ok 11 11 1 1
+(D $... y (g $...) ; y) | alone: ok 16 40 1 1
+(D $... y (g x x $_) (g y y x $...) x) | alone: ok 27 51 1 1
+(D $... y (g y x $b x) $a (g x (g x $...) $q... $p...) $b) | alone: ok 51 123 10 10 | a: ok 84 180 10 10 | b: ok 84 180 10 10 | a b: ok 84 180 10 10
+(D $... y x $_) | alone: ok 6 6 1 1
+(D $... y x) | alone: ok 5 5 1 1
+(D $... y y $_ $p...) | alone: ok 14 38 1 1
+(D $... y y y (g $q... $q...)) | alone: ok 24 72 1 1
+(D $... y y) | alone: ok 5 5 1 1
+(D $... y) | alone: ok 4 4 1 1
 (D $...) | alone: ok 9 33
 (D $_ $... $...) | alone: ok 18 66
 (D $_ $_ (g (g $b $q... $_ x) x (g x $_)) y $q...) | alone: ok 67 187 49 121 | b: ok 122 314 49 121
-(D $_ $_ y $q... $b) | alone: ok 20 68 3 3 | b: ok 47 143 3 3
+(D $_ $_ y $q... $b) | alone: ok 28 100 3 3 | b: ok 55 175 3 3
 (D $_ $_) | alone: ok 3 3
 (D $_ $p...) | alone: ok 10 34
-(D $_ $q... x (g $_ y y)) | alone: ok 13 13 2 2
+(D $_ $q... x (g $_ y y)) | alone: ok 14 14 2 2
 (D $_ $q...) | alone: ok 10 34
 (D $_ (g $p... $...)) | alone: ok 20 68
 (D $_ (g (g $_ $_)) $p... $p... (g x (g $a) (g $b))) | alone: ok 33 81 8 8 | a: ok 80 200 8 8 | b: ok 80 200 8 8 | a b: ok 80 200 8 8
 (D $_ (g (g x y x) y y) y ; $q...) | alone: ok 21 45 11 11
 (D $_ (g x x)) | alone: ok 6 6 4 4
 (D $_ (g x)) | alone: ok 5 5 3 3
-(D $_ (g y x x (g x $p... x $b)) y (g x y (g $... $q... $...) $...) $q...) | alone: ok 1999 32059 37 109 | b: ok 2550 41106 50 122
+(D $_ (g y x x (g x $p... x $b)) y (g x y (g $... $q... $...) $...) $q...) | alone: ok 2007 32091 45 141 | b: ok 2550 41106 50 122
 (D $_ (g y) x) | alone: ok 6 6 5 5
 (D $_ x $a y x) | alone: ok 6 6 5 5 | a: ok 18 18 5 5
 (D $_ x $q...) | alone: ok 11 35 2 2
-(D $_ x (g y x $... y) y $_ y) | alone: ok 12 12 11 11
+(D $_ x (g y x $... y) y $_ y) | alone: ok 13 13 12 12
 (D $_ x x x y) | alone: ok 6 6 5 5
 (D $_ x y x) | alone: ok 5 5 4 4
 (D $_ x) | alone: ok 3 3 2 2
@@ -131,46 +131,46 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D $_ y y) | alone: ok 4 4 3 3
 (D $_) | alone: ok 2 2
 (D $a $_ (g y (g y) x x) (g (g y) (g x x x x) y) (g (g $a x))) | alone: ok 31 31 28 28 | a: ok 68 68 28 28
-(D $a $b (g $... (g $q... y $a)) ; x x) | alone: ok 18 18 17 17 | a: ok 31 31 17 17 | b: ok 31 31 17 17 | a b: ok 31 31 17 17
-(D $a $b x $p... ; $a) | alone: ok 11 11 3 3 | a: ok 34 58 3 3 | b: ok 34 58 3 3 | a b: ok 34 58 3 3
+(D $a $b (g $... (g $q... y $a)) ; x x) | alone: ok 20 20 19 19 | a: ok 33 33 19 19 | b: ok 33 33 19 19 | a b: ok 33 33 19 19
+(D $a $b x $p... ; $a) | alone: ok 12 12 3 3 | a: ok 35 59 3 3 | b: ok 35 59 3 3 | a b: ok 35 59 3 3
 (D $a $b) | alone: ok 3 3 | a: ok 9 9 | b: ok 9 9 | a b: ok 9 9
-(D $a $q... ; x $...) | alone: ok 13 37 2 2 | a: ok 54 174 2 2
-(D $a $q... y y) | alone: ok 5 5 2 2 | a: ok 25 49 2 2
-(D $a (g (g y $b) $b) $q... $_) | alone: ok 27 75 4 4 | a: ok 60 156 4 4 | b: ok 60 156 4 4 | a b: ok 60 156 4 4
+(D $a $q... ; x $...) | alone: ok 14 38 2 2 | a: ok 55 175 2 2
+(D $a $q... y y) | alone: ok 6 6 2 2 | a: ok 26 50 2 2
+(D $a (g (g y $b) $b) $q... $_) | alone: ok 35 107 4 4 | a: ok 68 188 4 4 | b: ok 68 188 4 4 | a b: ok 68 188 4 4
 (D $a (g y) x (g (g y $p...) $p...) $...) | alone: ok 47 143 8 8 | a: ok 68 188 8 8
 (D $a x $b x) | alone: ok 5 5 4 4 | a: ok 15 15 4 4 | b: ok 15 15 4 4 | a b: ok 15 15 4 4
-(D $a x $q... $b y) | alone: ok 6 6 3 3 | a: ok 35 83 3 3 | b: ok 35 83 3 3 | a b: ok 35 83 3 3
+(D $a x $q... $b y) | alone: ok 7 7 3 3 | a: ok 36 84 3 3 | b: ok 36 84 3 3 | a b: ok 36 84 3 3
 (D $a x ; x y) | alone: ok 6 6 5 5 | a: ok 17 17 5 5
 (D $a x x) | alone: ok 4 4 3 3 | a: ok 12 12 3 3
 (D $a x y x x (g y x ; x)) | alone: ok 12 12 10 10 | a: ok 31 31 10 10
 (D $a x) | alone: ok 3 3 2 2 | a: ok 9 9 2 2
 (D $a y $a y x) | alone: ok 8 8 7 7 | a: ok 22 22 7 7
 (D $a y $p...) | alone: ok 11 35 2 2 | a: ok 26 74 2 2
-(D $a y $q... (g x) x (g x y $b (g y))) | alone: ok 25 25 3 3 | a: ok 60 84 3 3 | b: ok 60 84 3 3 | a b: ok 60 84 3 3
-(D $a y (g (g $... x) x x)) | alone: ok 25 73 23 71 | a: ok 33 81 23 71
-(D $a y x (g $q... y y) y x) | alone: ok 11 11 10 10 | a: ok 25 25 10 10
+(D $a y $q... (g x) x (g x y $b (g y))) | alone: ok 26 26 3 3 | a: ok 61 85 3 3 | b: ok 61 85 3 3 | a b: ok 61 85 3 3
+(D $a y (g (g $... x) x x)) | alone: ok 33 105 31 103 | a: ok 41 113 31 103
+(D $a y x (g $q... y y) y x) | alone: ok 12 12 11 11 | a: ok 26 26 11 11
 (D $a y x) | alone: ok 4 4 3 3 | a: ok 12 12 3 3
 (D $a y y x) | alone: ok 5 5 4 4 | a: ok 15 15 4 4
 (D $a y) | alone: ok 3 3 2 2 | a: ok 9 9 2 2
 (D $a) | alone: ok 2 2 | a: ok 6 6
 (D $b $...) | alone: ok 10 34 | b: ok 23 71
 (D $b $_) | alone: ok 3 3 | b: ok 9 9
-(D $b $a y (g $p... y)) | alone: ok 8 8 5 5 | a: ok 18 18 5 5 | b: ok 18 18 5 5 | a b: ok 18 18 5 5
-(D $b $p... $q... y y) | alone: ok 6 6 2 2 | b: ok 64 208 2 2
+(D $b $a y (g $p... y)) | alone: ok 9 9 5 5 | a: ok 19 19 5 5 | b: ok 19 19 5 5 | a b: ok 19 19 5 5
+(D $b $p... $q... y y) | alone: ok 7 7 2 2 | b: ok 65 209 2 2
 (D $b $q... $q... (g (g x)) y) | alone: ok 24 72 2 2 | b: ok 63 183 2 2
 (D $b $q... $q... x y $p...) | alone: ok 35 131 2 2 | b: ok 101 365 2 2
-(D $b $q... y y ; x) | alone: ok 7 7 2 2 | b: ok 31 55 2 2
+(D $b $q... y y ; x) | alone: ok 8 8 2 2 | b: ok 32 56 2 2
 (D $b (g $_ $q...) $q... x x) | alone: ok 35 107 34 106 | b: ok 79 223 34 106
 (D $b (g $p... $...) x x $b $q...) | alone: ok 33 105 21 69 | b: ok 56 152 21 69
-(D $b (g $p... $p... x) $... x) | alone: ok 44 164 42 162 | b: ok 69 237 42 162
-(D $b (g x $...) $q... (g x x $b $a)) | alone: ok 29 53 13 37 | a: ok 54 102 13 37 | b: ok 54 102 13 37 | a b: ok 54 102 13 37
+(D $b (g $p... $p... x) $... x) | alone: ok 52 196 49 193 | b: ok 77 269 49 193
+(D $b (g x $...) $q... (g x x $b $a)) | alone: ok 30 54 13 37 | a: ok 55 103 13 37 | b: ok 55 103 13 37 | a b: ok 55 103 13 37
 (D $b (g x (g $p... x) $q...) $p... $... $q... (g x $p... $p... $q...)) | alone: ok 256 904 193 673 | b: ok 376 1312 193 673
 (D $b (g y y $q...) $b (g $q...) $b) | alone: ok 43 115 4 4 | b: ok 60 132 4 4
 (D $b (g y)) | alone: ok 5 5 3 3 | b: ok 13 13 3 3
 (D $b ; $p...) | alone: ok 11 35 | b: ok 25 73
-(D $b ; $q... y (g $_ y (g $p... $b))) | alone: ok 59 203 3 3 | b: ok 79 247 3 3
+(D $b ; $q... y (g $_ y (g $p... $b))) | alone: ok 68 236 3 3 | b: ok 88 280 3 3
 (D $b ; y) | alone: ok 4 4 3 3 | b: ok 11 11 3 3
-(D $b x (g x $p... (g y) x) y $q...) | alone: ok 22 46 13 13 | b: ok 41 89 13 13
+(D $b x (g x $p... (g y) x) y $q...) | alone: ok 23 47 14 14 | b: ok 42 90 14 14
 (D $b x y (g y $...) x) | alone: ok 16 40 15 39 | b: ok 28 52 15 39
 (D $b x) | alone: ok 3 3 2 2 | b: ok 9 9 2 2
 (D $b y $_ $p...) | alone: ok 12 36 2 2 | b: ok 29 77 2 2
@@ -179,149 +179,149 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D $b y) | alone: ok 3 3 2 2 | b: ok 9 9 2 2
 (D $b) | alone: ok 2 2 | b: ok 6 6
 (D $p... $... $...) | alone: ok 25 97
-(D $p... $... x $_ y) | alone: ok 6 6 1 1
-(D $p... $... y y) | alone: ok 5 5 1 1
+(D $p... $... x $_ y) | alone: ok 7 7 1 1
+(D $p... $... y y) | alone: ok 6 6 1 1
 (D $p... $...) | alone: ok 17 65
-(D $p... $_ $b $p... $q... x) | alone: ok 49 193 133 529 | b: ok 241 961 133 529
-(D $p... $_ (g $... y y) y) | alone: ok 9 9 1 1
-(D $p... $_ ; y) | alone: ok 5 5 1 1
-(D $p... $a $_ x x) | alone: ok 41 161 36 156 | a: ok 98 338 36 156
-(D $p... $a ; ; (g $q... y) y) | alone: ok 10 10 1 1 | a: ok 40 88 1 1
-(D $p... $a y (g x $q... (g y x x $_)) (g y) y) | alone: ok 25 25 1 1 | a: ok 65 113 1 1
-(D $p... $b x) | alone: ok 25 97 22 94 | b: ok 57 201 22 94
-(D $p... $b y $_) | alone: ok 5 5 1 1 | b: ok 34 82 1 1
-(D $p... $b) | alone: ok 17 65 | b: ok 38 134
-(D $p... $p... $... y) | alone: ok 5 5 1 1
+(D $p... $_ $b $p... $q... x) | alone: ok 71 287 254 2738 | b: ok 263 1055 254 2738
+(D $p... $_ (g $... y y) y) | alone: ok 11 11 1 1
+(D $p... $_ ; y) | alone: ok 6 6 1 1
+(D $p... $a $_ x x) | alone: ok 49 193 43 187 | a: ok 106 370 43 187
+(D $p... $a ; ; (g $q... y) y) | alone: ok 12 12 1 1 | a: ok 42 90 1 1
+(D $p... $a y (g x $q... (g y x x $_)) (g y) y) | alone: ok 27 27 1 1 | a: ok 67 115 1 1
+(D $p... $b x) | alone: ok 33 129 29 125 | b: ok 65 233 29 125
+(D $p... $b y $_) | alone: ok 6 6 1 1 | b: ok 35 83 1 1
+(D $p... $b) | alone: ok 25 97 | b: ok 46 166
+(D $p... $p... $... y) | alone: ok 6 6 1 1
 (D $p... $p...) | alone: ok 17 65
 (D $p... $q... $q... x) | alone: ok 83 335 366 4938
-(D $p... $q... (g y ; (g $... x $p...) x)) | alone: ok 115 403 1 1
-(D $p... $q... x (g y (g x) $a $p...) $b) | alone: ok 114 402 65 257 | a: ok 505 4993 65 257 | b: ok 499 4987 65 257 | a b: ok 505 4993 65 257
+(D $p... $q... (g y ; (g $... x $p...) x)) | alone: ok 131 467 1 1
+(D $p... $q... x (g y (g x) $a $p...) $b) | alone: ok 122 434 80 320 | a: ok 514 5026 80 320 | b: ok 507 5019 80 320 | a b: ok 514 5026 80 320
 (D $p... $q...) | alone: ok 17 65
-(D $p... (g $_)) | alone: ok 7 7
+(D $p... (g $_)) | alone: ok 8 8
 (D $p... (g $p... y x)) | alone: ok 30 102 11 35
-(D $p... (g $q... (g x) $b y)) | alone: ok 12 12 2 2 | b: ok 41 89 17 41
-(D $p... (g (g x)) $...) | alone: ok 19 43 1 1
+(D $p... (g $q... (g x) $b y)) | alone: ok 14 14 3 3 | b: ok 43 91 18 42
+(D $p... (g (g x)) $...) | alone: ok 20 44 1 1
 (D $p... (g x x (g $...)) ; $p...) | alone: ok 25 73 1 1
-(D $p... (g x) y x (g y $_) $_) | alone: ok 17 17 1 1
-(D $p... (g x)) | alone: ok 7 7 1 1
-(D $p... (g y $...) y) | alone: ok 14 38 1 1
+(D $p... (g x) y x (g y $_) $_) | alone: ok 18 18 1 1
+(D $p... (g x)) | alone: ok 8 8 1 1
+(D $p... (g y $...) y) | alone: ok 15 39 1 1
 (D $p... (g y (g $p...)) y $... $...) | alone: ok 48 168 1 1
 (D $p... (g y y (g $a x $p... y)) y x y $a) | alone: ok 49 121 1 1 | a: ok 78 174 1 1
-(D $p... ; $... $q... $_) | alone: ok 34 130
-(D $p... ; $b $_ y) | alone: ok 6 6 1 1 | b: ok 27 51 1 1
+(D $p... ; $... $q... $_) | alone: ok 50 194
+(D $p... ; $b $_ y) | alone: ok 7 7 1 1 | b: ok 28 52 1 1
 (D $p... ; $q... ; (g y $p... ; (g y $q... y $...))) | alone: ok 69 237 52 172
-(D $p... ; (g $b x)) | alone: ok 10 10 1 1 | b: ok 28 52 1 1
-(D $p... ; ; x $_ x) | alone: ok 7 7 1 1
-(D $p... ; x (g $... y ; (g $p... $...)) ; (g $q... y)) | alone: ok 48 144 49 145
-(D $p... ; x) | alone: ok 4 4 1 1
-(D $p... x $_) | alone: ok 25 97 22 94
+(D $p... ; (g $b x)) | alone: ok 11 11 1 1 | b: ok 29 53 1 1
+(D $p... ; ; x $_ x) | alone: ok 8 8 1 1
+(D $p... ; x (g $... y ; (g $p... $...)) ; (g $q... y)) | alone: ok 50 146 50 146
+(D $p... ; x) | alone: ok 5 5 1 1
+(D $p... x $_) | alone: ok 33 129 29 125
 (D $p... x $p...) | alone: ok 25 97 36 144
-(D $p... x $q... y) | alone: ok 5 5 1 1
+(D $p... x $q... y) | alone: ok 7 7 1 1
 (D $p... x (g $p... $p... (g $q...)) y) | alone: ok 113 401 1 1
-(D $p... x x (g $b x (g y $b) x) $...) | alone: ok 33 57 1 1 | b: ok 117 333 1 1
-(D $p... x x (g y (g y x x) x x) y) | alone: ok 24 24 1 1
+(D $p... x x (g $b x (g y $b) x) $...) | alone: ok 34 58 1 1 | b: ok 118 334 1 1
+(D $p... x x (g y (g y x x) x x) y) | alone: ok 25 25 1 1
 (D $p... x x x x $p...) | alone: ok 49 193 84 336
-(D $p... y (g x) (g y y) $... y) | alone: ok 17 17 15 15
-(D $p... y (g x)) | alone: ok 8 8 1 1
-(D $p... y (g y x) y x) | alone: ok 12 12 1 1
-(D $p... y ; x $q...) | alone: ok 13 37 1 1
-(D $p... y x $b ; y) | alone: ok 7 7 1 1 | b: ok 31 55 1 1
+(D $p... y (g x) (g y y) $... y) | alone: ok 19 19 16 16
+(D $p... y (g x)) | alone: ok 9 9 1 1
+(D $p... y (g y x) y x) | alone: ok 13 13 1 1
+(D $p... y ; x $q...) | alone: ok 14 38 1 1
+(D $p... y x $b ; y) | alone: ok 8 8 1 1 | b: ok 32 56 1 1
 (D $p... y x (g $a) (g (g $q... $p...) ; x y) $b) | alone: ok 106 346 1 1 | a: ok 134 398 1 1 | b: ok 134 398 1 1 | a b: ok 134 398 1 1
-(D $p... y x (g (g x) $a $... x)) | alone: ok 26 74 20 68 | a: ok 54 126 22 70
-(D $p... y) | alone: ok 3 3 1 1
+(D $p... y x (g (g x) $a $... x)) | alone: ok 35 107 28 100 | a: ok 56 128 23 71
+(D $p... y) | alone: ok 4 4 1 1
 (D $p...) | alone: ok 9 33
-(D $q... $... $_ (g $b y y (g $q... y x $b)) $q...) | alone: ok 124 412 102 414 | b: ok 832 10120 102 414
+(D $q... $... $_ (g $b y y (g $q... y x $b)) $q...) | alone: ok 132 444 117 477 | b: ok 841 10153 117 477
 (D $q... $...) | alone: ok 17 65
-(D $q... $_ $_ ; y) | alone: ok 6 6 1 1
-(D $q... $_ y $p...) | alone: ok 12 36 1 1
-(D $q... $a x y (g x) $...) | alone: ok 18 42 1 1 | a: ok 100 316 1 1
-(D $q... $a y) | alone: ok 4 4 1 1 | a: ok 29 77 1 1
-(D $q... $a) | alone: ok 17 65 | a: ok 38 134
-(D $q... $b $...) | alone: ok 18 66 | b: ok 113 449
-(D $q... $p... $a y x x) | alone: ok 7 7 1 1 | a: ok 85 277 1 1
-(D $q... $p... (g (g $q...) y) $b $q...) | alone: ok 88 304 1 1 | b: ok 469 5257 1 1
-(D $q... $p... ; $q...) | alone: ok 33 129
+(D $q... $_ $_ ; y) | alone: ok 7 7 1 1
+(D $q... $_ y $p...) | alone: ok 13 37 1 1
+(D $q... $a x y (g x) $...) | alone: ok 19 43 1 1 | a: ok 101 317 1 1
+(D $q... $a y) | alone: ok 5 5 1 1 | a: ok 30 78 1 1
+(D $q... $a) | alone: ok 25 97 | a: ok 46 166
+(D $q... $b $...) | alone: ok 19 67 | b: ok 114 450
+(D $q... $p... $a y x x) | alone: ok 8 8 1 1 | a: ok 86 278 1 1
+(D $q... $p... (g (g $q...) y) $b $q...) | alone: ok 96 336 1 1 | b: ok 477 5289 1 1
+(D $q... $p... ; $q...) | alone: ok 41 161
 (D $q... $p...) | alone: ok 17 65
 (D $q... $q... (g (g $p... $b $_) y (g y $p... y) (g $...)) $q... x) | alone: ok 86 278 103 343 | b: ok 134 422 108 348
 (D $q... $q... x $p... $...) | alone: ok 34 130 34 130
 (D $q... $q... x y y) | alone: ok 27 99 1 1
 (D $q... $q... y $q...) | alone: ok 19 67 1 1
 (D $q... $q...) | alone: ok 17 65
-(D $q... (g $... $a ; $...)) | alone: ok 15 39 | a: ok 72 240
-(D $q... (g $... $p... $b x) x) | alone: ok 51 195 1 1 | b: ok 107 371 1 1
+(D $q... (g $... $a ; $...)) | alone: ok 17 41 | a: ok 74 242
+(D $q... (g $... $p... $b x) x) | alone: ok 67 259 1 1 | b: ok 109 373 1 1
 (D $q... (g $... $q...)) | alone: ok 86 326
-(D $q... (g $... y)) | alone: ok 6 6 2 2
-(D $q... (g $...)) | alone: ok 12 36
-(D $q... (g $_ (g $a) x) (g y x) y x) | alone: ok 24 24 1 1 | a: ok 58 82 1 1
-(D $q... (g $p... (g x) (g $p...) x) $... y $_) | alone: ok 38 110 1 1
+(D $q... (g $... y)) | alone: ok 8 8 3 3
+(D $q... (g $...)) | alone: ok 13 37
+(D $q... (g $_ (g $a) x) (g y x) y x) | alone: ok 25 25 1 1 | a: ok 59 83 1 1
+(D $q... (g $p... (g x) (g $p...) x) $... y $_) | alone: ok 40 112 1 1
 (D $q... (g $q... (g x))) | alone: ok 31 103 11 35
 (D $q... (g (g y $_) ; y $p...) (g $p... ; $...) $q... x) | alone: ok 59 179 70 214
-(D $q... (g (g y $p... y $...) x) x) | alone: ok 19 43 1 1
+(D $q... (g (g y $p... y $...) x) x) | alone: ok 21 45 1 1
 (D $q... (g (g y x $q...) (g $q... $a x) x) $q... $a y) | alone: ok 66 186 1 1 | a: ok 98 266 1 1
-(D $q... (g x y y $b)) | alone: ok 13 13 1 1 | b: ok 32 56 1 1
-(D $q... (g x y)) | alone: ok 9 9 1 1
-(D $q... (g x) (g x (g x x) (g x x $p... $_))) | alone: ok 34 82 11 11
-(D $q... (g y $... (g x y))) | alone: ok 13 13 3 3
-(D $q... (g y) y $b) | alone: ok 9 9 1 1 | b: ok 31 55 1 1
+(D $q... (g x y y $b)) | alone: ok 14 14 1 1 | b: ok 33 57 1 1
+(D $q... (g x y)) | alone: ok 10 10 1 1
+(D $q... (g x) (g x (g x x) (g x x $p... $_))) | alone: ok 43 115 12 12
+(D $q... (g y $... (g x y))) | alone: ok 15 15 4 4
+(D $q... (g y) y $b) | alone: ok 10 10 1 1 | b: ok 32 56 1 1
 (D $q... ; $q...) | alone: ok 11 35
 (D $q... ; (g (g x) ; y x) x $q...) | alone: ok 20 44 1 1
-(D $q... ; (g (g y) (g y $b x) (g y y x)) y y y) | alone: ok 35 35 1 1 | b: ok 73 97 1 1
-(D $q... ; y $...) | alone: ok 12 36 1 1
-(D $q... ; y x (g x)) | alone: ok 10 10 1 1
-(D $q... x $... $p... x y) | alone: ok 7 7 1 1
-(D $q... x $... x) | alone: ok 33 129 31 127
-(D $q... x $p...) | alone: ok 18 66 18 66
-(D $q... x (g x (g y)) (g y) x) | alone: ok 20 20 1 1
+(D $q... ; (g (g y) (g y $b x) (g y y x)) y y y) | alone: ok 36 36 1 1 | b: ok 74 98 1 1
+(D $q... ; y $...) | alone: ok 13 37 1 1
+(D $q... ; y x (g x)) | alone: ok 11 11 1 1
+(D $q... x $... $p... x y) | alone: ok 9 9 1 1
+(D $q... x $... x) | alone: ok 49 193 46 190
+(D $q... x $p...) | alone: ok 19 67 19 67
+(D $q... x (g x (g y)) (g y) x) | alone: ok 21 21 1 1
 (D $q... x (g x x ; (g $q...)) $p...) | alone: ok 49 169 1 1
-(D $q... x (g x y $p...) y) | alone: ok 16 40 1 1
+(D $q... x (g x y $p...) y) | alone: ok 17 41 1 1
 (D $q... x x $b $q... y) | alone: ok 42 162 1 1 | b: ok 130 466 1 1
-(D $q... x y x x x) | alone: ok 7 7 1 1
-(D $q... y $a (g $p... x $_)) | alone: ok 30 102 23 95 | a: ok 50 146 23 95
-(D $q... y $p... x x) | alone: ok 27 99 24 96
-(D $q... y (g $p... y) ; $b) | alone: ok 9 9 2 2 | b: ok 30 54 2 2
-(D $q... y x $b $... (g $p... $... (g y))) | alone: ok 15 15 6 6 | b: ok 63 159 6 6
+(D $q... x y x x x) | alone: ok 8 8 1 1
+(D $q... y $a (g $p... x $_)) | alone: ok 39 135 31 127 | a: ok 59 179 31 127
+(D $q... y $p... x x) | alone: ok 36 132 32 128
+(D $q... y (g $p... y) ; $b) | alone: ok 11 11 3 3 | b: ok 32 56 3 3
+(D $q... y x $b $... (g $p... $... (g y))) | alone: ok 18 18 8 8 | b: ok 66 162 8 8
 (D $q... y x $q... y) | alone: ok 13 37 22 70
-(D $q... y x x) | alone: ok 5 5 1 1
-(D $q... y x) | alone: ok 4 4 1 1
-(D $q... y y $... (g (g x)) (g (g x x y))) | alone: ok 27 27 1 1
-(D $q... y y ; y $a) | alone: ok 7 7 1 1 | a: ok 32 56 1 1
-(D $q... y y x) | alone: ok 5 5 1 1
-(D $q... y y y x) | alone: ok 6 6 1 1
-(D $q... y y) | alone: ok 4 4 1 1
-(D $q... y) | alone: ok 3 3 1 1
+(D $q... y x x) | alone: ok 6 6 1 1
+(D $q... y x) | alone: ok 5 5 1 1
+(D $q... y y $... (g (g x)) (g (g x x y))) | alone: ok 29 29 1 1
+(D $q... y y ; y $a) | alone: ok 8 8 1 1 | a: ok 33 57 1 1
+(D $q... y y x) | alone: ok 6 6 1 1
+(D $q... y y y x) | alone: ok 7 7 1 1
+(D $q... y y) | alone: ok 5 5 1 1
+(D $q... y) | alone: ok 4 4 1 1
 (D $q...) | alone: ok 9 33
 (D (g $... $...)) | alone: ok 19 67
-(D (g $... $b $q... y) y) | alone: ok 8 8 7 7 | b: ok 151 583 101 389
-(D (g $... $p... $_) y $_ y) | alone: ok 37 133 36 132
-(D (g $... $q... y) x x y) | alone: ok 9 9 8 8
-(D (g $... $q...) $... x) | alone: ok 35 131 33 129
-(D (g $... (g x $... y) x) y $q... $_) | alone: ok 27 75 10 10
-(D (g $... (g x y $p... y) x) $... ; $p... $b y) | alone: ok 58 154 37 85 | b: ok 143 407 37 85
-(D (g $... ; $a $a) y x ; (g $... x (g $... x $q...))) | alone: ok 37 85 37 85 | a: ok 60 132 60 132
-(D (g $... x y (g y $q...)) $... x) | alone: ok 33 105 31 103
-(D (g $... y $a $q...)) | alone: ok 14 38 2 2 | a: ok 48 144 20 68
-(D (g $... y y y) x y) | alone: ok 9 9 8 8
-(D (g $... y y) $p...) | alone: ok 14 38 2 2
-(D (g $... y) $... y $p... y) | alone: ok 9 9 7 7
-(D (g $... y) x x x x x) | alone: ok 10 10 9 9
-(D (g $...) x y $p... (g y)) | alone: ok 19 43 13 37
+(D (g $... $b $q... y) y) | alone: ok 10 10 9 9 | b: ok 151 583 101 389
+(D (g $... $p... $_) y $_ y) | alone: ok 52 196 51 195
+(D (g $... $q... y) x x y) | alone: ok 10 10 9 9
+(D (g $... $q...) $... x) | alone: ok 43 163 40 160
+(D (g $... (g x $... y) x) y $q... $_) | alone: ok 37 109 12 12
+(D (g $... (g x y $p... y) x) $... ; $p... $b y) | alone: ok 59 155 37 85 | b: ok 144 408 37 85
+(D (g $... ; $a $a) y x ; (g $... x (g $... x $q...))) | alone: ok 40 88 40 88 | a: ok 62 134 62 134
+(D (g $... x y (g y $q...)) $... x) | alone: ok 42 138 39 135
+(D (g $... y $a $q...)) | alone: ok 15 39 2 2 | a: ok 48 144 20 68
+(D (g $... y y y) x y) | alone: ok 10 10 9 9
+(D (g $... y y) $p...) | alone: ok 15 39 2 2
+(D (g $... y) $... y $p... y) | alone: ok 12 12 9 9
+(D (g $... y) x x x x x) | alone: ok 11 11 10 10
+(D (g $...) x y $p... (g y)) | alone: ok 20 44 13 37
 (D (g $...)) | alone: ok 11 35
-(D (g $_ $a) y $... y (g x) y) | alone: ok 14 14 6 6 | a: ok 44 68 6 6
-(D (g $_ $p... (g $_)) (g (g $q... x) $q... x y)) | alone: ok 53 149 33 81
-(D (g $_ $p... y) x (g x $... y) $p...) | alone: ok 41 113 21 45
+(D (g $_ $a) y $... y (g x) y) | alone: ok 15 15 6 6 | a: ok 45 69 6 6
+(D (g $_ $p... (g $_)) (g (g $q... x) $q... x y)) | alone: ok 54 150 34 82
+(D (g $_ $p... y) x (g x $... y) $p...) | alone: ok 42 114 21 45
 (D (g $_ (g y y x)) y) | alone: ok 10 10 9 9
 (D (g $_ x x) x x) | alone: ok 8 8 7 7
-(D (g $_) $q... y (g x) y) | alone: ok 12 12 4 4
+(D (g $_) $q... y (g x) y) | alone: ok 13 13 4 4
 (D (g $_) ; y y) | alone: ok 7 7 6 6
 (D (g $_)) | alone: ok 4 4
 (D (g $a $p...)) | alone: ok 12 36 | a: ok 20 44
 (D (g $a (g x $_ $q... $a) ; (g $q... x $b)) (g $p... $q...)) | alone: ok 134 446 64 208 | a: ok 141 453 64 208 | b: ok 144 456 64 208 | a b: ok 144 456 64 208
-(D (g $a y (g $q... x)) y $_) | alone: ok 25 73 23 71 | a: ok 38 86 27 75
+(D (g $a y (g $q... x)) y $_) | alone: ok 33 105 31 103 | a: ok 46 118 35 107
 (D (g $a y) y x) | alone: ok 7 7 6 6 | a: ok 18 18 6 6
 (D (g $b $... ; (g $_)) x $a y $b) | alone: ok 27 51 23 47 | a: ok 42 66 23 47 | b: ok 42 66 23 47 | a b: ok 42 66 23 47
 (D (g $b $...) x (g $...)) | alone: ok 23 71 12 36 | b: ok 35 83 15 39
-(D (g $b $q... x) y) | alone: ok 21 69 20 68 | b: ok 33 81 25 73
-(D (g $b $q... y) (g $... $p...)) | alone: ok 24 72 3 3 | b: ok 43 115 12 36
+(D (g $b $q... x) y) | alone: ok 29 101 28 100 | b: ok 33 81 25 73
+(D (g $b $q... y) (g $... $p...)) | alone: ok 25 73 3 3 | b: ok 43 115 12 36
 (D (g $b (g $p... $p... $...) y $...)) | alone: ok 39 135 29 101 | b: ok 49 145 29 101
 (D (g $b (g x x $...)) y x) | alone: ok 18 42 17 41 | b: ok 30 54 20 44
 (D (g $b (g x x $q...) x) x x x) | alone: ok 20 44 19 43 | b: ok 35 59 23 47
@@ -331,127 +331,127 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D (g $b) $q...) | alone: ok 12 36 | b: ok 27 75
 (D (g $b) (g $p... y x $p...) ; (g (g $b x) (g x)) x) | alone: ok 30 54 29 53 | b: ok 53 77 29 53
 (D (g $p... $... $q... $a) ; x $a) | alone: ok 168 672 164 668 | a: ok 180 684 164 668
-(D (g $p... $... (g $...)) $a) | alone: ok 16 40 | a: ok 22 46
+(D (g $p... $... (g $...)) $a) | alone: ok 17 41 | a: ok 23 47
 (D (g $p... $...) y x y y) | alone: ok 23 71 22 70
 (D (g $p... $a (g x x $...)) $a) | alone: ok 41 113 23 71 | a: ok 50 122 23 71
-(D (g $p... $b $...)) | alone: ok 20 68 | b: ok 144 576
+(D (g $p... $b $...)) | alone: ok 21 69 | b: ok 144 576
 (D (g $p... $q... x x) $p... y x $...) | alone: ok 184 688 114 450
-(D (g $p... x (g y) x) (g (g $q...) $q...) ; x y) | alone: ok 45 117 44 116
+(D (g $p... x (g y) x) (g (g $q...) $q...) ; x y) | alone: ok 46 118 45 117
 (D (g $p... x x (g y x $p...)) x ; ; (g (g $a) $q...) (g x)) | alone: ok 67 211 65 209 | a: ok 85 229 68 212
-(D (g $p... x y $p...) $q... y) | alone: ok 23 71 21 69
-(D (g $p... x y) (g x) $_) | alone: ok 10 10 7 7
-(D (g $p... x) y x $q... (g $a $b) y) | alone: ok 30 78 21 69 | a: ok 56 128 21 69 | b: ok 56 128 21 69 | a b: ok 56 128 21 69
-(D (g $p... x)) | alone: ok 19 67 16 64
+(D (g $p... x y $p...) $q... y) | alone: ok 24 72 21 69
+(D (g $p... x y) (g x) $_) | alone: ok 11 11 8 8
+(D (g $p... x) y x $q... (g $a $b) y) | alone: ok 39 111 29 101 | a: ok 65 161 29 101 | b: ok 65 161 29 101 | a b: ok 65 161 29 101
+(D (g $p... x)) | alone: ok 27 99 23 95
 (D (g $p... y $...) y (g (g y) $p... (g y))) | alone: ok 66 210 45 141
-(D (g $p... y (g x $q... $a)) ; $... ; $q...) | alone: ok 62 182 14 38 | a: ok 139 427 14 38
-(D (g $p... y)) | alone: ok 5 5 2 2
+(D (g $p... y (g x $q... $a)) ; $... ; $q...) | alone: ok 63 183 14 38 | a: ok 140 428 14 38
+(D (g $p... y)) | alone: ok 6 6 2 2
 (D (g $p...) $p... y $p... x) | alone: ok 70 238 69 237
 (D (g $p...) (g (g y x) $... $q...) $q... (g $...)) | alone: ok 142 550 14 38
 (D (g $p...) x $b ; $a x) | alone: ok 16 40 15 39 | a: ok 29 53 15 39 | b: ok 29 53 15 39 | a b: ok 29 53 15 39
 (D (g $p...) y y x x x) | alone: ok 16 40 15 39
 (D (g $p...)) | alone: ok 11 35
 (D (g $q... $...) ; y ; y) | alone: ok 23 71 22 70
-(D (g $q... $b) $a $... (g (g $p... $... x) (g x x y $b))) | alone: ok 68 212 24 72 | a: ok 87 255 24 72 | b: ok 87 255 24 72 | a b: ok 87 255 24 72
+(D (g $q... $b) $a $... (g (g $p... $... x) (g x x y $b))) | alone: ok 84 276 24 72 | a: ok 103 319 24 72 | b: ok 103 319 24 72 | a b: ok 103 319 24 72
 (D (g $q... $p...)) | alone: ok 19 67
 (D (g $q... $q... x y) x) | alone: ok 29 101 28 100
-(D (g $q... $q... x) y y $p... $b) | alone: ok 45 165 28 100 | b: ok 72 240 28 100
-(D (g $q... (g y y $...) $...) y y) | alone: ok 26 74 25 73
-(D (g $q... ; $...) (g y ; x $p...)) | alone: ok 26 74 16 40
-(D (g $q... x)) | alone: ok 19 67 16 64
-(D (g $q... y y y) x $p... $... x $...) | alone: ok 33 105 33 105
+(D (g $q... $q... x) y y $p... $b) | alone: ok 53 197 28 100 | b: ok 80 272 28 100
+(D (g $q... (g y y $...) $...) y y) | alone: ok 27 75 26 74
+(D (g $q... ; $...) (g y ; x $p...)) | alone: ok 27 75 17 41
+(D (g $q... x)) | alone: ok 27 99 23 95
+(D (g $q... y y y) x $p... $... x $...) | alone: ok 35 107 35 107
 (D (g $q...) $a x) | alone: ok 13 37 12 36 | a: ok 21 45 12 36
-(D (g $q...) y $... y) | alone: ok 14 38 12 36
+(D (g $q...) y $... y) | alone: ok 15 39 12 36
 (D (g $q...) y x y) | alone: ok 14 38 13 37
-(D (g (g $... $... x) $a x $q...) x $p... x y) | alone: ok 50 170 47 167 | a: ok 84 252 52 172
+(D (g (g $... $... x) $a x $q...) x $p... x y) | alone: ok 66 234 62 230 | a: ok 100 316 67 235
 (D (g (g $... $a)) $a) | alone: ok 30 78 | a: ok 39 87
-(D (g (g $... $p... x y) x x x)) | alone: ok 12 12 10 10
-(D (g (g $... $q... y y))) | alone: ok 9 9 3 3
+(D (g (g $... $p... x y) x x x)) | alone: ok 13 13 11 11
+(D (g (g $... $q... y y))) | alone: ok 10 10 3 3
 (D (g (g $... $q...) $...) $...) | alone: ok 37 133
-(D (g (g $... x $p...)) y y x) | alone: ok 25 73 24 72
-(D (g (g $... x)) $b x x) | alone: ok 24 72 23 71 | b: ok 34 82 23 71
+(D (g (g $... x $p...)) y y x) | alone: ok 26 74 25 73
+(D (g (g $... x)) $b x x) | alone: ok 32 104 31 103 | b: ok 42 114 31 103
 (D (g (g $...) ; y x) y) | alone: ok 17 41 16 40
 (D (g (g $_ y y)) (g x) x) | alone: ok 12 12 11 11
 (D (g (g $_ y)) (g $b (g $b $...) $q...) $b x (g y $b) y) | alone: ok 46 94 45 93 | b: ok 73 121 45 93
-(D (g (g $a $_) y ; $...) $p... (g (g x $a x)) $q...) | alone: ok 47 95 21 45 | a: ok 96 240 21 45
+(D (g (g $a $_) y ; $...) $p... (g (g x $a x)) $q...) | alone: ok 48 96 21 45 | a: ok 97 241 21 45
 (D (g (g $b x x) $...) ; y (g x) x) | alone: ok 22 46 21 45 | b: ok 39 63 24 48
-(D (g (g $p... $... y) (g x) y) $... (g $a x) (g (g x y x y))) | alone: ok 35 35 12 12 | a: ok 66 90 12 12
-(D (g (g $p... $b) $q... $b) y x $_) | alone: ok 76 268 74 266 | b: ok 76 220 63 207
+(D (g (g $p... $... y) (g x) y) $... (g $a x) (g (g x y x y))) | alone: ok 37 37 13 13 | a: ok 68 92 13 13
+(D (g (g $p... $b) $q... $b) y x $_) | alone: ok 84 300 82 298 | b: ok 76 220 63 207
 (D (g (g $p... $p... x $...))) | alone: ok 30 102 30 102
-(D (g (g $p... y $... y) x y)) | alone: ok 11 11 9 9
-(D (g (g $p... y y) $... y)) | alone: ok 10 10 7 7
+(D (g (g $p... y $... y) x y)) | alone: ok 13 13 11 11
+(D (g (g $p... y y) $... y)) | alone: ok 12 12 8 8
 (D (g (g $p...) x (g $b) x) (g y y)) | alone: ok 22 46 20 44 | b: ok 37 61 25 49
-(D (g (g $q... y)) (g y y $...)) | alone: ok 19 43 9 9
+(D (g (g $q... y)) (g y y $...)) | alone: ok 20 44 10 10
 (D (g (g $q...)) (g (g y y x) $p...) $q... y) | alone: ok 50 146 32 80
 (D (g (g x $...) x (g $p...) $_) $q...) | alone: ok 34 106 13 37
-(D (g (g x $a)) ; $... ; (g y $...)) | alone: ok 21 45 9 9 | a: ok 44 92 9 9
+(D (g (g x $a)) ; $... ; (g y $...)) | alone: ok 22 46 10 10 | a: ok 45 93 10 10
 (D (g (g x $p... $p...) x) $p...) | alone: ok 54 174 32 104
-(D (g (g x $p... x) y ; x) ; y $...) | alone: ok 35 107 26 74
+(D (g (g x $p... x) y ; x) ; y $...) | alone: ok 43 139 34 106
 (D (g (g x $p...) $p... x) y x y) | alone: ok 38 110 37 109
 (D (g (g x x ; y)) y (g x) $q...) | alone: ok 21 45 11 11
 (D (g (g x x))) | alone: ok 7 7 4 4
-(D (g (g x y x y) $p...) y $... y x (g y)) | alone: ok 26 50 18 42
-(D (g (g x y) $q... y $q...) (g $... (g $_) (g x x) y)) | alone: ok 33 57 18 42
+(D (g (g x y x y) $p...) y $... y x (g y)) | alone: ok 27 51 18 42
+(D (g (g x y) $q... y $q...) (g $... (g $_) (g x x) y)) | alone: ok 34 58 18 42
 (D (g (g x y) x y) (g y x (g y)) $...) | alone: ok 24 48 13 13
-(D (g (g x y)) $a $... y x $q...) | alone: ok 19 43 8 8 | a: ok 69 189 8 8
-(D (g (g x) $b) (g $q... (g x) (g x) (g y)) x ; x) | alone: ok 28 28 27 27 | b: ok 44 44 27 27
+(D (g (g x y)) $a $... y x $q...) | alone: ok 20 44 8 8 | a: ok 70 190 8 8
+(D (g (g x) $b) (g $q... (g x) (g x) (g y)) x ; x) | alone: ok 29 29 28 28 | b: ok 45 45 28 28
 (D (g (g x) $b) x) | alone: ok 8 8 7 7 | b: ok 19 19 7 7
 (D (g (g x) (g y $q...) $p...)) | alone: ok 25 73 6 6
-(D (g (g x) x (g y $... $...) y) $... y) | alone: ok 29 77 27 75
-(D (g (g x)) $... y) | alone: ok 8 8 6 6
-(D (g (g y $a ; x)) $_ $q... x y) | alone: ok 13 13 10 10 | a: ok 48 96 10 10
-(D (g (g y $q...)) (g $... x) ; $p... $p...) | alone: ok 49 169 29 101
-(D (g (g y $q...)) ; $q... (g $... y y)) | alone: ok 42 114 38 110
+(D (g (g x) x (g y $... $...) y) $... y) | alone: ok 30 78 27 75
+(D (g (g x)) $... y) | alone: ok 9 9 6 6
+(D (g (g y $a ; x)) $_ $q... x y) | alone: ok 14 14 10 10 | a: ok 49 97 10 10
+(D (g (g y $q...)) (g $... x) ; $p... $p...) | alone: ok 57 201 36 132
+(D (g (g y $q...)) ; $q... (g $... y y)) | alone: ok 43 115 38 110
 (D (g (g y $q...)) x (g $a) $... $p...) | alone: ok 34 106 14 38 | a: ok 91 307 14 38
-(D (g (g y x $...) ; (g y)) $... y) | alone: ok 21 45 19 43
+(D (g (g y x $...) ; (g y)) $... y) | alone: ok 22 46 19 43
 (D (g (g y x) $q... $a) $a x) | alone: ok 32 80 31 79 | a: ok 43 91 31 79
-(D (g (g y x) y $p... x) ; y y ; y) | alone: ok 29 77 28 76
-(D (g (g y y $b) y $...) (g $... y) (g x)) | alone: ok 24 48 22 46 | b: ok 39 63 26 50
+(D (g (g y x) y $p... x) ; y y ; y) | alone: ok 37 109 36 108
+(D (g (g y y $b) y $...) (g $... y) (g x)) | alone: ok 25 49 23 47 | b: ok 40 64 27 51
 (D (g (g y) (g x y x $b)) y x) | alone: ok 14 14 13 13 | b: ok 32 32 13 13
 (D (g (g y) (g y x) $p... $...) (g x ; y) (g y x (g x) y) y $...) | alone: ok 48 120 39 87
 (D (g (g y)) x (g (g y $p... $q...))) | alone: ok 28 76 9 9
 (D (g x $a x) y (g x x) (g y $q... $q... $...)) | alone: ok 38 110 12 12 | a: ok 55 127 12 12
-(D (g x $b) $p... x $... $q...) | alone: ok 30 102 30 102 | b: ok 218 866 216 864
-(D (g x $p... $b y) x x) | alone: ok 9 9 8 8 | b: ok 40 88 30 78
-(D (g x $p...) $... $q... x) | alone: ok 43 163 57 225
+(D (g x $b) $p... x $... $q...) | alone: ok 31 103 31 103 | b: ok 219 867 217 865
+(D (g x $p... $b y) x x) | alone: ok 10 10 9 9 | b: ok 40 88 30 78
+(D (g x $p...) $... $q... x) | alone: ok 58 226 162 2178
 (D (g x $q... $...) ; $q... $q... $p...) | alone: ok 170 650 2 2
-(D (g x $q... $b) (g y) (g $a) $_ x x) | alone: ok 29 77 28 76 | a: ok 47 95 28 76 | b: ok 53 101 33 81 | a b: ok 53 101 33 81
-(D (g x $q...) $... y y) | alone: ok 15 39 12 36
-(D (g x (g $... $... $b y) ; (g x)) x) | alone: ok 15 15 14 14 | b: ok 91 283 83 275
-(D (g x (g $... x $p...)) x) | alone: ok 24 72 23 71
+(D (g x $q... $b) (g y) (g $a) $_ x x) | alone: ok 37 109 36 108 | a: ok 55 127 36 108 | b: ok 53 101 33 81 | a b: ok 53 101 33 81
+(D (g x $q...) $... y y) | alone: ok 16 40 12 36
+(D (g x (g $... $... $b y) ; (g x)) x) | alone: ok 16 16 15 15 | b: ok 91 283 83 275
+(D (g x (g $... x $p...)) x) | alone: ok 25 73 24 72
 (D (g x (g $_) $q...) x y) | alone: ok 17 41 16 40
 (D (g x (g $a ; x y))) | alone: ok 10 10 7 7 | a: ok 22 22 7 7
-(D (g x (g $q... x y y) $_) (g $p... y $_ y) $_ y) | alone: ok 19 19 18 18
-(D (g x (g x $_ $... y) ; $p...)) | alone: ok 19 43 6 6
-(D (g x (g x ; x)) y $q... ; y) | alone: ok 13 13 10 10
+(D (g x (g $q... x y y) $_) (g $p... y $_ y) $_ y) | alone: ok 21 21 20 20
+(D (g x (g x $_ $... y) ; $p...)) | alone: ok 20 44 6 6
+(D (g x (g x ; x)) y $q... ; y) | alone: ok 14 14 10 10
 (D (g x (g x ; x)) y (g x) x) | alone: ok 14 14 13 13
-(D (g x (g x x y) x) $p... x) | alone: ok 26 74 24 72
+(D (g x (g x x y) x) $p... x) | alone: ok 34 106 31 103
 (D (g x (g x y)) x ; (g $...) y $...) | alone: ok 29 77 20 44
 (D (g x (g y $p... $p...)) x $b) | alone: ok 25 73 23 71 | b: ok 33 81 23 71
 (D (g x ; y) ; x $p... $...) | alone: ok 24 72 7 7
 (D (g x x $...)) | alone: ok 13 37 3 3
 (D (g x x $q...) (g x)) | alone: ok 16 40 14 38
-(D (g x x (g $... y $_)) x x) | alone: ok 12 12 11 11
+(D (g x x (g $... y $_)) x x) | alone: ok 13 13 12 12
 (D (g x x (g $p...)) y y) | alone: ok 17 41 16 40
 (D (g x x (g $q...) y) x $_ x) | alone: ok 19 43 18 42
-(D (g x x (g x)) (g $b $p... x y) $... $a) | alone: ok 30 78 10 10 | a: ok 61 157 10 10 | b: ok 83 227 28 76 | a b: ok 83 227 28 76
+(D (g x x (g x)) (g $b $p... x y) $... $a) | alone: ok 39 111 10 10 | a: ok 70 190 10 10 | b: ok 91 259 28 76 | a b: ok 91 259 28 76
 (D (g x x x)) | alone: ok 6 6 4 4
 (D (g x x y) x) | alone: ok 7 7 6 6
 (D (g x x) x y y) | alone: ok 8 8 7 7
 (D (g x x) y y y x) | alone: ok 9 9 8 8
-(D (g x y $b (g y y)) ; $p... y) | alone: ok 13 13 11 11 | b: ok 38 62 11 11
-(D (g x y $b y) (g $p... x) $q... $b x) | alone: ok 81 297 74 290 | b: ok 140 476 74 290
+(D (g x y $b (g y y)) ; $p... y) | alone: ok 14 14 11 11 | b: ok 39 63 11 11
+(D (g x y $b y) (g $p... x) $q... $b x) | alone: ok 97 361 89 353 | b: ok 156 540 89 353
 (D (g x y $q...) $b x x y (g (g $p...) x (g x y $b $q...) $_)) | alone: ok 59 155 35 83 | b: ok 74 170 35 83
 (D (g x y x x)) | alone: ok 7 7 5 5
-(D (g x y y y) $q... ; (g x y)) | alone: ok 16 16 7 7
+(D (g x y y y) $q... ; (g x y)) | alone: ok 17 17 7 7
 (D (g x y) $q... $p... ; $p...) | alone: ok 170 2582 3 3
-(D (g x y) (g x $... x y) $p... y $p...) | alone: ok 21 45 11 11
+(D (g x y) (g x $... x y) $p... y $p...) | alone: ok 22 46 12 12
 (D (g x y) x) | alone: ok 6 6 5 5
 (D (g x y)) | alone: ok 5 5 3 3
 (D (g x) $...) | alone: ok 12 36 2 2
 (D (g x) $q... x y (g y (g $q... x) y y) $p...) | alone: ok 54 174 4 4
-(D (g x) (g $a $q...) $... (g (g y) (g y x $...)) x) | alone: ok 34 82 15 39 | a: ok 61 133 18 42
+(D (g x) (g $a $q...) $... (g (g y) (g y x $...)) x) | alone: ok 35 83 15 39 | a: ok 62 134 18 42
 (D (g x) (g $a) $... $...) | alone: ok 23 71 2 2 | a: ok 80 272 2 2
-(D (g x) x $... (g (g $q... $p...) x) y) | alone: ok 28 76 5 5
+(D (g x) x $... (g (g $q... $p...) x) y) | alone: ok 29 77 5 5
 (D (g x) x $...) | alone: ok 13 37 4 4
 (D (g x) x x $q...) | alone: ok 14 38 5 5
 (D (g x) x) | alone: ok 5 5 4 4
@@ -461,50 +461,50 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D (g x) y (g x y y)) | alone: ok 10 10 8 8
 (D (g x) y (g x y) $q...) | alone: ok 17 41 7 7
 (D (g x)) | alone: ok 4 4 2 2
-(D (g y $... y) x $b) | alone: ok 8 8 6 6 | b: ok 16 16 6 6
+(D (g y $... y) x $b) | alone: ok 9 9 7 7 | b: ok 17 17 7 7
 (D (g y $...) $...) | alone: ok 20 68 2 2
 (D (g y $_ x)) | alone: ok 6 6 4 4
-(D (g y $a x x) $q... $a) | alone: ok 55 199 5 5 | a: ok 99 339 5 5
+(D (g y $a x x) $q... $a) | alone: ok 63 231 5 5 | a: ok 107 371 5 5
 (D (g y $b (g y y y)) y (g y y y $_) y) | alone: ok 18 18 17 17 | b: ok 41 41 17 17
 (D (g y $p... x (g $a)) $b (g (g x y) (g $p... x) y $...) (g y (g $p... y x)) $p... y) | alone: ok 108 324 90 258 | a: ok 198 558 90 258 | b: ok 198 558 90 258 | a b: ok 198 558 90 258
-(D (g y $p... x) (g x) x $_) | alone: ok 25 73 23 71
+(D (g y $p... x) (g x) x $_) | alone: ok 33 105 31 103
 (D (g y $q... $a (g x y $q...))) | alone: ok 41 137 24 72 | a: ok 54 150 24 72
 (D (g y $q...) (g x $_ y) x) | alone: ok 18 42 17 41
-(D (g y (g $...)) $q... y x) | alone: ok 17 41 14 38
-(D (g y (g $q... ; x) $... x) (g $... (g x y $q... $...)) $q...) | alone: ok 91 283 45 117
+(D (g y (g $...)) $q... y x) | alone: ok 18 42 14 38
+(D (g y (g $q... ; x) $... x) (g $... (g x y $q... $...)) $q...) | alone: ok 92 284 46 118
 (D (g y (g x $q...) ; $_) (g x (g y $_ y $...))) | alone: ok 33 81 22 46
 (D (g y (g x x) $...) x x) | alone: ok 18 42 17 41
 (D (g y (g x y $q...) y) ; ; $_ ; $p...) | alone: ok 29 77 15 39
 (D (g y ; y $_) $a (g x x y) x) | alone: ok 14 14 13 13 | a: ok 33 33 13 13
-(D (g y x $... y)) | alone: ok 7 7 4 4
+(D (g y x $... y)) | alone: ok 8 8 4 4
 (D (g y x $b $q...) $q... $a x (g x y x)) | alone: ok 43 115 19 43 | a: ok 99 243 19 43 | b: ok 99 243 19 43 | a b: ok 99 243 19 43
-(D (g y x $p... $_) ; y) | alone: ok 23 71 22 70
-(D (g y x (g x $a) $p...) $... y x) | alone: ok 20 44 17 41 | a: ok 45 93 22 46
+(D (g y x $p... $_) ; y) | alone: ok 31 103 30 102
+(D (g y x (g x $a) $p...) $... y x) | alone: ok 21 45 17 41 | a: ok 46 94 22 46
 (D (g y x (g y $a $_))) | alone: ok 10 10 5 5 | a: ok 22 22 5 5
 (D (g y x ; (g y x x)) x) | alone: ok 12 12 11 11
 (D (g y x x)) | alone: ok 6 6 4 4
 (D (g y x y (g $a ; y)) $p... $p... y) | alone: ok 28 76 11 11 | a: ok 69 189 11 11
 (D (g y x y (g x)) y (g $_ x x $...)) | alone: ok 23 47 13 13
-(D (g y x) $_ $p... x y) | alone: ok 9 9 6 6
+(D (g y x) $_ $p... x y) | alone: ok 10 10 6 6
 (D (g y x) $q...) | alone: ok 13 37 3 3
-(D (g y x) ; y (g $... y) $... $p...) | alone: ok 27 75 8 8
+(D (g y x) ; y (g $... y) $... $p...) | alone: ok 28 76 8 8
 (D (g y x) y y) | alone: ok 7 7 6 6
 (D (g y y $q...)) | alone: ok 13 37 3 3
 (D (g y y (g $a $q...)) (g y $q... x $...)) | alone: ok 52 148 42 114 | a: ok 59 155 42 114
-(D (g y y (g x x)) (g (g $q... y) (g x y) $b)) | alone: ok 20 20 16 16 | b: ok 38 38 16 16
+(D (g y y (g x x)) (g (g $q... y) (g x y) $b)) | alone: ok 21 21 17 17 | b: ok 39 39 17 17
 (D (g y y x $...) $q...) | alone: ok 22 70 4 4
 (D (g y y x (g $_ ; x)) x ; $_ y y) | alone: ok 16 16 15 15
-(D (g y y x x) x x (g $... y) $...) | alone: ok 21 45 10 10
+(D (g y y x x) x x (g $... y) $...) | alone: ok 22 46 10 10
 (D (g y y y y) $q...) | alone: ok 15 39 5 5
-(D (g y y y y) (g y $p... y) (g x)) | alone: ok 15 15 13 13
+(D (g y y y y) (g y $p... y) (g x)) | alone: ok 16 16 14 14
 (D (g y y y) (g $a $p...)) | alone: ok 17 41 4 4 | a: ok 31 55 4 4
 (D (g y y) ; y) | alone: ok 7 7 6 6
 (D (g y) $...) | alone: ok 12 36 2 2
 (D (g y) $b) | alone: ok 5 5 2 2 | b: ok 13 13 2 2
-(D (g y) $p... $q... $b y) | alone: ok 8 8 4 4 | b: ok 82 274 4 4
+(D (g y) $p... $q... $b y) | alone: ok 9 9 4 4 | b: ok 83 275 4 4
 (D (g y) $p...) | alone: ok 12 36 2 2
 (D (g y) $q...) | alone: ok 12 36 2 2
-(D (g y) (g $p... $b)) | alone: ok 22 70 2 2 | b: ok 35 83 2 2
+(D (g y) (g $p... $b)) | alone: ok 30 102 2 2 | b: ok 35 83 2 2
 (D (g y) (g $q...)) | alone: ok 14 38 2 2
 (D (g y) (g x $p...) ; $p...) | alone: ok 36 108 5 5
 (D (g y) (g y $q... $a) $q...) | alone: ok 45 141 5 5 | a: ok 87 255 5 5
@@ -513,15 +513,15 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D (g y) x x x y $p...) | alone: ok 16 40 7 7
 (D (g y)) | alone: ok 4 4 2 2
 (D x $... $...) | alone: ok 18 66 1 1
-(D x $... $_ $... x) | alone: ok 34 130 32 128
-(D x $... $a $... (g x)) | alone: ok 10 10 2 2 | a: ok 127 463 2 2
-(D x $... $p... (g x) $...) | alone: ok 17 41 2 2
-(D x $... (g $_) $_ x) | alone: ok 10 10 2 2
-(D x $... (g $a) (g y y) x y) | alone: ok 17 17 2 2 | a: ok 49 73 2 2
-(D x $... (g $p...)) | alone: ok 13 37 1 1
-(D x $... x y $p... (g x x)) | alone: ok 13 13 2 2
-(D x $... y (g x) $p... (g x $p...)) | alone: ok 37 109 19 43
-(D x $... y y) | alone: ok 5 5 2 2
+(D x $... $_ $... x) | alone: ok 50 194 47 191
+(D x $... $a $... (g x)) | alone: ok 12 12 2 2 | a: ok 129 465 2 2
+(D x $... $p... (g x) $...) | alone: ok 18 42 2 2
+(D x $... (g $_) $_ x) | alone: ok 11 11 2 2
+(D x $... (g $a) (g y y) x y) | alone: ok 18 18 2 2 | a: ok 50 74 2 2
+(D x $... (g $p...)) | alone: ok 14 38 1 1
+(D x $... x y $p... (g x x)) | alone: ok 15 15 2 2
+(D x $... y (g x) $p... (g x $p...)) | alone: ok 38 110 20 44
+(D x $... y y) | alone: ok 6 6 2 2
 (D x $...) | alone: ok 10 34 1 1
 (D x $_ x x $...) | alone: ok 13 37 4 4
 (D x $_ x y (g (g x x) $b) $...) | alone: ok 20 44 8 8 | b: ok 47 95 8 8
@@ -534,91 +534,91 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D x $b (g y (g y) $p... $p...)) | alone: ok 25 73 6 6 | b: ok 33 81 6 6
 (D x $b ; y ; x) | alone: ok 7 7 6 6 | b: ok 19 19 6 6
 (D x $b y $p...) | alone: ok 12 36 3 3 | b: ok 29 77 3 3
-(D x $p... $... (g $q... (g $...))) | alone: ok 17 41 1 1
-(D x $p... $... y $_) | alone: ok 6 6 2 2
-(D x $p... $... y x x) | alone: ok 7 7 2 2
+(D x $p... $... (g $q... (g $...))) | alone: ok 19 43 1 1
+(D x $p... $... y $_) | alone: ok 7 7 2 2
+(D x $p... $... y x x) | alone: ok 8 8 2 2
 (D x $p... $p... x) | alone: ok 26 98 34 130
 (D x $p... $q... $q... y y) | alone: ok 64 244 2 2
-(D x $p... (g $a) $a x) | alone: ok 14 14 2 2 | a: ok 40 64 2 2
-(D x $p... (g (g x x) (g $p...) (g $q... $a $a)) x) | alone: ok 94 334 2 2 | a: ok 109 325 2 2
+(D x $p... (g $a) $a x) | alone: ok 15 15 2 2 | a: ok 41 65 2 2
+(D x $p... (g (g x x) (g $p...) (g $q... $a $a)) x) | alone: ok 102 366 2 2 | a: ok 109 325 2 2
 (D x $p... (g x x (g y $p... y) $...) x) | alone: ok 44 140 2 2
-(D x $p... x $q... y) | alone: ok 6 6 2 2
-(D x $p... x y) | alone: ok 5 5 2 2
+(D x $p... x $q... y) | alone: ok 8 8 2 2
+(D x $p... x y) | alone: ok 6 6 2 2
 (D x $p...) | alone: ok 10 34 1 1
 (D x $q... $...) | alone: ok 18 66 1 1
-(D x $q... $_) | alone: ok 18 66 1 1
+(D x $q... $_) | alone: ok 26 98 1 1
 (D x $q... $p...) | alone: ok 18 66 1 1
 (D x $q... $q... (g (g x ; $q... $q...) (g $p...) $a x) $p...) | alone: ok 156 516 2 2 | a: ok 266 890 2 2
 (D x $q... $q... y) | alone: ok 19 67 2 2
 (D x $q... (g (g y) (g $q... $_ $...))) | alone: ok 43 139 2 2
 (D x $q... ; (g x (g $q... $q...))) | alone: ok 82 274 2 2
-(D x $q... ; x y $p...) | alone: ok 14 38 2 2
-(D x $q... x y x y) | alone: ok 7 7 2 2
-(D x $q... x y) | alone: ok 5 5 2 2
-(D x $q... y $a (g (g $p...) $b x) y) | alone: ok 20 44 2 2 | a: ok 46 94 2 2 | b: ok 52 100 2 2 | a b: ok 52 100 2 2
-(D x $q... y) | alone: ok 4 4 2 2
+(D x $q... ; x y $p...) | alone: ok 15 39 2 2
+(D x $q... x y x y) | alone: ok 8 8 2 2
+(D x $q... x y) | alone: ok 6 6 2 2
+(D x $q... y $a (g (g $p...) $b x) y) | alone: ok 21 45 2 2 | a: ok 47 95 2 2 | b: ok 54 102 2 2 | a b: ok 54 102 2 2
+(D x $q... y) | alone: ok 5 5 2 2
 (D x $q...) | alone: ok 10 34 1 1
-(D x (g $... x)) | alone: ok 20 68 17 65
+(D x (g $... x)) | alone: ok 28 100 24 96
 (D x (g $_ x) $_ x) | alone: ok 8 8 7 7
-(D x (g $b $p... x)) | alone: ok 21 69 18 66 | b: ok 33 81 20 68
+(D x (g $b $p... x)) | alone: ok 29 101 25 97 | b: ok 33 81 20 68
 (D x (g $p...) $q...) | alone: ok 20 68 1 1
 (D x (g $p...) y $p...) | alone: ok 32 104 14 38
-(D x (g $q... $p... ; (g $q...)) x) | alone: ok 70 238 69 237
-(D x (g $q... (g y $p... x) y) ; $a y x) | alone: ok 29 77 28 76 | a: ok 42 90 28 76
-(D x (g $q... y y) y (g y) (g $q... $p... y) y) | alone: ok 47 119 46 118
+(D x (g $q... $p... ; (g $q...)) x) | alone: ok 78 270 77 269
+(D x (g $q... (g y $p... x) y) ; $a y x) | alone: ok 38 110 37 109 | a: ok 51 123 37 109
+(D x (g $q... y y) y (g y) (g $q... $p... y) y) | alone: ok 48 120 47 119
 (D x (g (g $p...)) y) | alone: ok 15 39 14 38
 (D x (g (g x x y y))) | alone: ok 10 10 7 7
 (D x (g (g x x)) $_ $p... $...) | alone: ok 25 73 5 5
-(D x (g (g x y) $... x y)) | alone: ok 11 11 7 7
-(D x (g x $... (g $p... x $q... y)) x) | alone: ok 13 13 12 12
+(D x (g (g x y) $... x y)) | alone: ok 12 12 7 7
+(D x (g x $... (g $p... x $q... y)) x) | alone: ok 16 16 15 15
 (D x (g x $_ $q...) x) | alone: ok 15 39 14 38
 (D x (g x $b $p... x) x (g x (g y) $p...)) | alone: ok 52 148 32 80 | b: ok 63 159 32 80
 (D x (g x $b x (g y)) x $_ $_) | alone: ok 13 13 10 10 | b: ok 32 32 10 10
-(D x (g x (g $... y x) $q...) (g y y y) y x $...) | alone: ok 33 81 24 48
+(D x (g x (g $... y x) $q...) (g y y y) y x $...) | alone: ok 34 82 25 49
 (D x (g x (g y $p... $b) (g $a $p...) y) ; ; x $p...) | alone: ok 75 219 57 153 | a: ok 139 379 59 155 | b: ok 137 377 57 153 | a b: ok 139 379 59 155
-(D x (g x x x) $... x x) | alone: ok 31 103 28 100
-(D x (g x x) $p... $q... (g x)) | alone: ok 13 13 6 6
-(D x (g x y ; $q...) (g (g $p... x) y $a)) | alone: ok 37 109 34 106 | a: ok 50 122 34 106
+(D x (g x x x) $... x x) | alone: ok 39 135 35 131
+(D x (g x x) $p... $q... (g x)) | alone: ok 14 14 6 6
+(D x (g x y ; $q...) (g (g $p... x) y $a)) | alone: ok 45 141 42 138 | a: ok 58 154 42 138
 (D x (g x y ; x) (g x) (g y) (g y y x x) y) | alone: ok 21 21 20 20
 (D x (g x y) ; x y) | alone: ok 9 9 8 8
 (D x (g x)) | alone: ok 5 5 3 3
 (D x (g y $...) x $b x x) | alone: ok 17 41 16 40 | b: ok 31 55 16 40
-(D x (g y $p... x) y) | alone: ok 22 70 21 69
+(D x (g y $p... x) y) | alone: ok 30 102 29 101
 (D x (g y (g $p...))) | alone: ok 15 39 3 3
-(D x (g y) (g $... $q... (g y)) x y) | alone: ok 16 16 15 15
-(D x ; $... (g (g $...))) | alone: ok 16 40 1 1
-(D x ; $... (g x)) | alone: ok 9 9 3 3
-(D x ; $... ; y) | alone: ok 6 6 3 3
-(D x ; $q... (g (g x x) (g $p... $_ $... x) y (g $_ x y x))) | alone: ok 51 147 3 3
-(D x ; $q... y $a) | alone: ok 6 6 3 3 | a: ok 26 50 3 3
-(D x ; (g $p... x) $q... x $...) | alone: ok 38 134 38 134
+(D x (g y) (g $... $q... (g y)) x y) | alone: ok 17 17 16 16
+(D x ; $... (g (g $...))) | alone: ok 17 41 1 1
+(D x ; $... (g x)) | alone: ok 10 10 3 3
+(D x ; $... ; y) | alone: ok 7 7 3 3
+(D x ; $q... (g (g x x) (g $p... $_ $... x) y (g $_ x y x))) | alone: ok 68 212 3 3
+(D x ; $q... y $a) | alone: ok 7 7 3 3 | a: ok 27 51 3 3
+(D x ; (g $p... x) $q... x $...) | alone: ok 47 167 47 167
 (D x ; (g $q... $_ $p... $q...) y) | alone: ok 52 196 51 195
-(D x ; (g x) $p... (g y y x)) | alone: ok 16 16 6 6
+(D x ; (g x) $p... (g y y x)) | alone: ok 17 17 6 6
 (D x ; (g x) y (g y x x)) | alone: ok 12 12 10 10
 (D x ; ; $a (g (g $b ; y $...) y)) | alone: ok 21 45 19 43 | a: ok 31 55 19 43 | b: ok 39 63 23 47 | a b: ok 39 63 23 47
 (D x ; ; y) | alone: ok 5 5 4 4
 (D x ; x $_ ; x) | alone: ok 7 7 6 6
 (D x ; x $_) | alone: ok 5 5 3 3
 (D x ; x $b) | alone: ok 5 5 3 3 | b: ok 14 14 3 3
-(D x ; y $... x) | alone: ok 20 68 18 66
+(D x ; y $... x) | alone: ok 28 100 25 97
 (D x ; y $b y) | alone: ok 6 6 5 5 | b: ok 17 17 5 5
 (D x ; y x) | alone: ok 5 5 4 4
 (D x ; y) | alone: ok 4 4 3 3
-(D x x $... ; $q... (g y (g y x x) $b (g y y $q... $...))) | alone: ok 51 147 24 48 | b: ok 94 262 24 48
-(D x x $... x y) | alone: ok 6 6 3 3
-(D x x $... x) | alone: ok 19 67 17 65
+(D x x $... ; $q... (g y (g y x x) $b (g y y $q... $...))) | alone: ok 52 148 25 49 | b: ok 95 263 25 49
+(D x x $... x y) | alone: ok 7 7 3 3
+(D x x $... x) | alone: ok 27 99 24 96
 (D x x $_ (g $...)) | alone: ok 14 38 2 2
 (D x x $a $q...) | alone: ok 12 36 2 2 | a: ok 29 77 2 2
 (D x x $b (g $_ $b ; (g x y $p...)) $...) | alone: ok 31 79 12 12 | b: ok 50 122 12 12
-(D x x $p... ; $b) | alone: ok 6 6 2 2 | b: ok 25 49 2 2
+(D x x $p... ; $b) | alone: ok 7 7 2 2 | b: ok 26 50 2 2
 (D x x $p...) | alone: ok 11 35 2 2
 (D x x (g $b (g y) $b)) | alone: ok 12 12 6 6 | b: ok 28 28 6 6
-(D x x (g (g $q... x)) y) | alone: ok 24 72 23 71
+(D x x (g (g $q... x)) y) | alone: ok 32 104 31 103
 (D x x (g x $_ x (g $_ y y))) | alone: ok 13 13 10 10
 (D x x (g x)) | alone: ok 6 6 4 4
-(D x x ; (g $... x (g $... y $b) x)) | alone: ok 14 14 5 5 | b: ok 60 132 42 114
+(D x x ; (g $... x (g $... y $b) x)) | alone: ok 16 16 5 5 | b: ok 60 132 42 114
 (D x x ; y) | alone: ok 5 5 4 4
-(D x x x $... x (g y x)) | alone: ok 13 13 4 4
+(D x x x $... x (g y x)) | alone: ok 14 14 4 4
 (D x x x $q...) | alone: ok 12 36 3 3
 (D x x x x ; $q...) | alone: ok 14 38 4 4
 (D x x x x) | alone: ok 5 5 4 4
@@ -629,13 +629,13 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D x x y ; $a (g $q... x (g $q...) $...)) | alone: ok 51 171 7 7 | a: ok 64 184 7 7
 (D x x y) | alone: ok 4 4 3 3
 (D x x) | alone: ok 3 3 2 2
-(D x y $... x x $b) | alone: ok 35 131 31 127 | b: ok 83 275 31 127
+(D x y $... x x $b) | alone: ok 43 163 38 158 | b: ok 91 307 38 158
 (D x y $...) | alone: ok 11 35 2 2
 (D x y $_) | alone: ok 4 4 2 2
-(D x y $a $p... (g y $a) y) | alone: ok 17 17 4 4 | a: ok 45 69 4 4
+(D x y $a $p... (g y $a) y) | alone: ok 18 18 4 4 | a: ok 46 70 4 4
 (D x y $a) | alone: ok 4 4 2 2 | a: ok 12 12 2 2
 (D x y $p...) | alone: ok 11 35 2 2
-(D x y $q... x) | alone: ok 19 67 17 65
+(D x y $q... x) | alone: ok 27 99 24 96
 (D x y (g $q...)) | alone: ok 13 37 2 2
 (D x y (g y) y) | alone: ok 7 7 6 6
 (D x y ; $a) | alone: ok 5 5 2 2 | a: ok 14 14 2 2
@@ -643,8 +643,8 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D x y ; (g $q... $...) x y) | alone: ok 24 72 23 71
 (D x y ; (g x $... x (g y $p... y $p...)) y (g x (g $q...) $p...)) | alone: ok 87 255 58 154
 (D x y x $_ y) | alone: ok 6 6 5 5
-(D x y x (g (g y y ; x) $... $_) $b) | alone: ok 29 77 9 9 | b: ok 41 89 9 9
-(D x y x x $p... x) | alone: ok 21 69 19 67
+(D x y x (g (g y y ; x) $... $_) $b) | alone: ok 37 109 9 9 | b: ok 49 121 9 9
+(D x y x x $p... x) | alone: ok 29 101 26 98
 (D x y x x y x) | alone: ok 7 7 6 6
 (D x y x y $q...) | alone: ok 13 37 4 4
 (D x y x y y) | alone: ok 6 6 5 5
@@ -653,92 +653,92 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D x y y) | alone: ok 4 4 3 3
 (D x y) | alone: ok 3 3 2 2
 (D x) | alone: ok 2 2 1 1
-(D y $... $... $b $b y) | alone: ok 11 11 2 2 | b: ok 133 469 2 2
-(D y $... $b y x (g y x y y)) | alone: ok 17 17 2 2 | b: ok 57 105 2 2
-(D y $... $b) | alone: ok 18 66 1 1 | b: ok 41 137 1 1
-(D y $... $p... y) | alone: ok 5 5 2 2
+(D y $... $... $b $b y) | alone: ok 12 12 2 2 | b: ok 134 470 2 2
+(D y $... $b y x (g y x y y)) | alone: ok 18 18 2 2 | b: ok 58 106 2 2
+(D y $... $b) | alone: ok 26 98 1 1 | b: ok 49 169 1 1
+(D y $... $p... y) | alone: ok 6 6 2 2
 (D y $... $p...) | alone: ok 18 66 1 1
 (D y $... $q... $p...) | alone: ok 26 98 1 1
 (D y $... $q...) | alone: ok 18 66 1 1
-(D y $... (g $... (g y)) x $p...) | alone: ok 20 44 2 2
-(D y $... ; $b $_ (g (g $p...) y)) | alone: ok 19 43 2 2 | b: ok 42 90 2 2
-(D y $... x (g y (g x x $b) y)) | alone: ok 21 21 2 2 | b: ok 55 103 2 2
-(D y $... x (g y (g y x y)) y y) | alone: ok 21 21 2 2
-(D y $... x y) | alone: ok 5 5 2 2
-(D y $... y $q...) | alone: ok 12 36 2 2
+(D y $... (g $... (g y)) x $p...) | alone: ok 22 46 2 2
+(D y $... ; $b $_ (g (g $p...) y)) | alone: ok 20 44 2 2 | b: ok 43 91 2 2
+(D y $... x (g y (g x x $b) y)) | alone: ok 22 22 2 2 | b: ok 56 104 2 2
+(D y $... x (g y (g y x y)) y y) | alone: ok 22 22 2 2
+(D y $... x y) | alone: ok 6 6 2 2
+(D y $... y $q...) | alone: ok 13 37 2 2
 (D y $...) | alone: ok 10 34 1 1
 (D y $_ $a x x) | alone: ok 6 6 5 5 | a: ok 18 18 5 5
-(D y $_ (g x ; x) y (g (g x) (g x y) $p... (g $q...)) x) | alone: ok 30 54 29 53
+(D y $_ (g x ; x) y (g (g x) (g x y) $p... (g $q...)) x) | alone: ok 31 55 30 54
 (D y $_ x (g $a y $...)) | alone: ok 16 40 6 6 | a: ok 31 55 6 6
 (D y $_ y) | alone: ok 4 4 3 3
 (D y $_) | alone: ok 3 3 1 1
-(D y $a $b (g $_ x $q... y) (g y (g $q... x) $... y)) | alone: ok 48 120 45 117 | a: ok 61 133 45 117 | b: ok 61 133 45 117 | a b: ok 61 133 45 117
-(D y $a $p... (g $... x $_) y) | alone: ok 31 103 3 3 | a: ok 52 148 3 3
+(D y $a $b (g $_ x $q... y) (g y (g $q... x) $... y)) | alone: ok 49 121 45 117 | a: ok 62 134 45 117 | b: ok 62 134 45 117 | a b: ok 62 134 45 117
+(D y $a $p... (g $... x $_) y) | alone: ok 40 136 3 3 | a: ok 61 181 3 3
 (D y $a $p...) | alone: ok 11 35 1 1 | a: ok 26 74 1 1
-(D y $a $q... $... y) | alone: ok 6 6 3 3 | a: ok 62 206 3 3
+(D y $a $q... $... y) | alone: ok 7 7 3 3 | a: ok 63 207 3 3
 (D y $a (g (g $q... $p...) y)) | alone: ok 24 72 22 70 | a: ok 32 80 22 70
-(D y $a (g y $q... x) x $p... y) | alone: ok 25 73 23 71 | a: ok 47 119 23 71
+(D y $a (g y $q... x) x $p... y) | alone: ok 34 106 31 103 | a: ok 56 152 31 103
 (D y $a (g y) $_) | alone: ok 7 7 4 4 | a: ok 19 19 4 4
 (D y $a (g y) $p...) | alone: ok 14 38 4 4 | a: ok 33 81 4 4
 (D y $a x $_) | alone: ok 5 5 3 3 | a: ok 15 15 3 3
-(D y $a y (g (g $_ x $p...) $... $... x) ; y) | alone: ok 51 171 50 170 | a: ok 64 184 50 170
+(D y $a y (g (g $_ x $p...) $... $... x) ; y) | alone: ok 66 234 65 233 | a: ok 79 247 65 233
 (D y $a y) | alone: ok 4 4 3 3 | a: ok 12 12 3 3
 (D y $a) | alone: ok 3 3 1 1 | a: ok 9 9 1 1
 (D y $b (g $_ y) ; y) | alone: ok 9 9 8 8 | b: ok 23 23 8 8
-(D y $b (g (g $q... y $...) $...) y (g y)) | alone: ok 29 77 27 75 | b: ok 43 91 27 75
+(D y $b (g (g $q... y $...) $...) y (g y)) | alone: ok 30 78 28 76 | b: ok 44 92 28 76
 (D y $b y $a $q...) | alone: ok 13 37 3 3 | a: ok 32 80 3 3 | b: ok 32 80 3 3 | a b: ok 32 80 3 3
 (D y $b y) | alone: ok 4 4 3 3 | b: ok 12 12 3 3
 (D y $b) | alone: ok 3 3 1 1 | b: ok 9 9 1 1
-(D y $p... $... $a $p... $b) | alone: ok 91 379 1 1 | a: ok 966 12522 1 1 | b: ok 946 12430 1 1 | a b: ok 966 12522 1 1
-(D y $p... $a $...) | alone: ok 19 67 1 1 | a: ok 130 514 1 1
-(D y $p... $a $b) | alone: ok 26 98 1 1 | a: ok 60 204 1 1 | b: ok 60 204 1 1 | a b: ok 60 204 1 1
-(D y $p... $b (g $_ y)) | alone: ok 11 11 2 2 | b: ok 41 89 2 2
+(D y $p... $... $a $p... $b) | alone: ok 113 473 1 1 | a: ok 988 12616 1 1 | b: ok 968 12524 1 1 | a b: ok 988 12616 1 1
+(D y $p... $a $...) | alone: ok 20 68 1 1 | a: ok 131 515 1 1
+(D y $p... $a $b) | alone: ok 34 130 1 1 | a: ok 68 236 1 1 | b: ok 68 236 1 1 | a b: ok 68 236 1 1
+(D y $p... $b (g $_ y)) | alone: ok 12 12 2 2 | b: ok 42 90 2 2
 (D y $p... $p... y) | alone: ok 19 67 2 2
-(D y $p... (g $a $b) $...) | alone: ok 18 42 1 1 | a: ok 61 181 1 1 | b: ok 61 181 1 1 | a b: ok 61 181 1 1
-(D y $p... (g x y)) | alone: ok 10 10 2 2
-(D y $p... (g y $b $b $_) x x (g y y $q...)) | alone: ok 32 56 11 11 | b: ok 69 117 11 11
+(D y $p... (g $a $b) $...) | alone: ok 19 43 1 1 | a: ok 62 182 1 1 | b: ok 62 182 1 1 | a b: ok 62 182 1 1
+(D y $p... (g x y)) | alone: ok 11 11 2 2
+(D y $p... (g y $b $b $_) x x (g y y $q...)) | alone: ok 33 57 12 12 | b: ok 70 118 12 12
 (D y $p... x x $p... y) | alone: ok 35 131 2 2
-(D y $p... x y (g $q... y $p...)) | alone: ok 40 136 23 71
-(D y $p... x) | alone: ok 18 66 16 64
-(D y $p... y $_ $b) | alone: ok 6 6 2 2 | b: ok 28 52 2 2
-(D y $p... y (g y) (g y $...)) | alone: ok 20 44 5 5
+(D y $p... x y (g $q... y $p...)) | alone: ok 41 137 23 71
+(D y $p... x) | alone: ok 26 98 23 95
+(D y $p... y $_ $b) | alone: ok 7 7 2 2 | b: ok 29 53 2 2
+(D y $p... y (g y) (g y $...)) | alone: ok 21 45 6 6
 (D y $p...) | alone: ok 10 34 1 1
-(D y $q... $b) | alone: ok 18 66 1 1 | b: ok 41 137 1 1
+(D y $q... $b) | alone: ok 26 98 1 1 | b: ok 49 169 1 1
 (D y $q... $p...) | alone: ok 18 66 1 1
-(D y $q... (g $... (g $q... ; $_ $...)) (g x $q...) $q...) | alone: ok 63 207 54 174
+(D y $q... (g $... (g $q... ; $_ $...)) (g x $q...) $q...) | alone: ok 64 208 55 175
 (D y $q... (g $b x $_ y) x $q...) | alone: ok 18 42 2 2 | b: ok 51 123 2 2
 (D y $q... (g y (g $q... $q... $_) ; (g y $p... $...))) | alone: ok 123 411 105 345
-(D y $q... (g y y) x) | alone: ok 11 11 2 2
+(D y $q... (g y y) x) | alone: ok 12 12 2 2
 (D y $q... x $q... (g (g $q... y $_ x))) | alone: ok 50 170 46 166
 (D y $q...) | alone: ok 10 34 1 1
-(D y (g $... $p... $... y)) | alone: ok 8 8 3 3
-(D y (g $... $p... x y) x $b y $q...) | alone: ok 19 43 10 10 | b: ok 40 88 10 10
+(D y (g $... $p... $... y)) | alone: ok 9 9 3 3
+(D y (g $... $p... x y) x $b y $q...) | alone: ok 20 44 11 11 | b: ok 41 89 11 11
 (D y (g $...) y) | alone: ok 13 37 12 36
 (D y (g $_ (g x) $q... x) ; (g $_ ; $q... y)) | alone: ok 53 149 34 82
-(D y (g $_ (g x)) $... $a) | alone: ok 24 72 5 5 | a: ok 54 150 5 5
+(D y (g $_ (g x)) $... $a) | alone: ok 32 104 5 5 | a: ok 62 182 5 5
 (D y (g $_)) | alone: ok 5 5 1 1
 (D y (g $a $... $q...) x (g y)) | alone: ok 25 73 23 71 | a: ok 71 215 56 200
 (D y (g $b ; y) $p...) | alone: ok 15 39 5 5 | b: ok 34 82 5 5
 (D y (g $p... $p... y) x) | alone: ok 22 70 21 69
-(D y (g $p... (g $p... x x $...) (g $p... $q... x)) (g y) (g (g x) y y)) | alone: ok 86 278 84 276
+(D y (g $p... (g $p... x x $...) (g $p... $q... x)) (g y) (g (g x) y y)) | alone: ok 94 310 92 308
 (D y (g $q... (g y $q... y)) x $_ y (g x $p...)) | alone: ok 47 143 37 109
-(D y (g $q... y) ; $p... y) | alone: ok 9 9 7 7
-(D y (g $q...) $... (g (g $a $a x y) $p...) x) | alone: ok 32 80 12 36 | a: ok 58 130 12 36
-(D y (g $q...) $p... (g y (g y)) y) | alone: ok 25 49 12 36
-(D y (g $q...) y $q... y (g $... y (g $p... y))) | alone: ok 41 113 35 107
+(D y (g $q... y) ; $p... y) | alone: ok 11 11 8 8
+(D y (g $q...) $... (g (g $a $a x y) $p...) x) | alone: ok 33 81 12 36 | a: ok 60 132 12 36
+(D y (g $q...) $p... (g y (g y)) y) | alone: ok 26 50 12 36
+(D y (g $q...) y $q... y (g $... y (g $p... y))) | alone: ok 43 115 36 108
 (D y (g $q...)) | alone: ok 12 36 1 1
-(D y (g (g $p... $p... x $_) x $... y) x) | alone: ok 42 138 41 137
-(D y (g (g $q... x)) (g $q... y) (g $p... x $... x) x y) | alone: ok 84 276 83 275
-(D y (g (g x y y x) $q... (g x $a y) y)) | alone: ok 21 21 9 9 | a: ok 38 62 24 48
-(D y (g (g x y y) $_ x) $p... $... (g y y)) | alone: ok 20 20 11 11
+(D y (g (g $p... $p... x $_) x $... y) x) | alone: ok 43 139 42 138
+(D y (g (g $q... x)) (g $q... y) (g $p... x $... x) x y) | alone: ok 100 340 99 339
+(D y (g (g x y y x) $q... (g x $a y) y)) | alone: ok 22 22 9 9 | a: ok 38 62 24 48
+(D y (g (g x y y) $_ x) $p... $... (g y y)) | alone: ok 21 21 11 11
 (D y (g (g y $b x)) $p... y y $p...) | alone: ok 20 44 9 9 | b: ok 57 129 9 9
-(D y (g (g y) x x) y $... (g y y (g $b x))) | alone: ok 26 26 10 10 | b: ok 59 83 10 10
+(D y (g (g y) x x) y $... (g y y (g $b x))) | alone: ok 27 27 10 10 | b: ok 60 84 10 10
 (D y (g x $b) x $...) | alone: ok 15 39 6 6 | b: ok 35 83 6 6
 (D y (g x (g y x)) $b) | alone: ok 10 10 6 6 | b: ok 24 24 6 6
-(D y (g x x $... y) (g $a y y $...) $p... $_ $p...) | alone: ok 45 141 11 11 | a: ok 102 318 11 11
+(D y (g x x $... y) (g $a y y $...) $p... $_ $p...) | alone: ok 46 142 12 12 | a: ok 103 319 12 12
 (D y (g x x) x $_ x) | alone: ok 9 9 8 8
-(D y (g x y) (g x $q... ; $p...)) | alone: ok 19 43 7 7
-(D y (g x y) y $q... (g x) x) | alone: ok 14 14 7 7
+(D y (g x y) (g x $q... ; $p...)) | alone: ok 20 44 7 7
+(D y (g x y) y $q... (g x) x) | alone: ok 15 15 7 7
 (D y (g x) $a x $q...) | alone: ok 15 39 6 6 | a: ok 36 84 6 6
 (D y (g x) $q...) | alone: ok 13 37 3 3
 (D y (g x) x x $a $p...) | alone: ok 16 40 6 6 | a: ok 39 87 6 6
@@ -746,36 +746,36 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D y (g x) y $q... $q... $q...) | alone: ok 30 102 5 5
 (D y (g y $a) x) | alone: ok 7 7 6 6 | a: ok 18 18 6 6
 (D y (g y x y $a) x) | alone: ok 9 9 8 8 | a: ok 22 22 8 8
-(D y (g y) $p... $... $q... x) | alone: ok 51 195 96 384
+(D y (g y) $p... $... $q... x) | alone: ok 73 289 327 4755
 (D y (g y) y $a x y) | alone: ok 9 9 8 8 | a: ok 25 25 8 8
 (D y (g y)) | alone: ok 5 5 3 3
-(D y ; $p... ; y) | alone: ok 6 6 3 3
+(D y ; $p... ; y) | alone: ok 7 7 3 3
 (D y ; $q...) | alone: ok 11 35 1 1
 (D y ; (g $_ (g y $a))) | alone: ok 10 10 6 6 | a: ok 23 23 6 6
 (D y ; (g $a (g $...) $p...) $b x y) | alone: ok 27 75 26 74 | a: ok 45 93 30 78 | b: ok 40 88 26 74 | a b: ok 45 93 30 78
 (D y ; (g x (g y y $q... y) $...) (g y x $q... y) (g (g $a) x $_ x)) | alone: ok 67 163 65 161 | a: ok 86 182 65 161
 (D y ; (g x) (g $b $p... (g $p...))) | alone: ok 36 108 4 4 | b: ok 53 125 4 4
 (D y ; (g x) y) | alone: ok 7 7 6 6
-(D y ; (g y x $... y)) | alone: ok 9 9 6 6
+(D y ; (g y x $... y)) | alone: ok 10 10 6 6
 (D y ; (g y x $...) y $... $q...) | alone: ok 32 104 15 39
-(D y ; x $... y $p...) | alone: ok 14 38 4 4
+(D y ; x $... y $p...) | alone: ok 15 39 4 4
 (D y ; x $a) | alone: ok 5 5 3 3 | a: ok 14 14 3 3
 (D y ; y (g $p...)) | alone: ok 14 38 3 3
 (D y ; y x (g y)) | alone: ok 8 8 6 6
 (D y ; y) | alone: ok 4 4 3 3
 (D y x $_ ; (g $p...)) | alone: ok 15 39 2 2
 (D y x $_) | alone: ok 4 4 2 2
-(D y x $a $p... x) | alone: ok 20 68 18 66 | a: ok 47 143 18 66
+(D y x $a $p... x) | alone: ok 28 100 25 97 | a: ok 55 175 25 97
 (D y x $a (g $_ x)) | alone: ok 8 8 6 6 | a: ok 21 21 6 6
 (D y x $b x y y) | alone: ok 7 7 6 6 | b: ok 21 21 6 6
-(D y x $q... (g y ; y $_) x y) | alone: ok 17 17 3 3
+(D y x $q... (g y ; y $_) x y) | alone: ok 18 18 3 3
 (D y x $q...) | alone: ok 11 35 2 2
 (D y x (g $...) (g $p... (g $q...) $a (g $b $p... y $...)) y) | alone: ok 64 208 63 207 | a: ok 105 297 91 283 | b: ok 109 301 95 287 | a b: ok 109 301 95 287
 (D y x (g $...) y) | alone: ok 14 38 13 37
 (D y x (g $p...) $q...) | alone: ok 21 69 2 2
 (D y x (g $q... (g x ; $a $q...) ; $...) $a x (g $b (g x) $q...)) | alone: ok 94 286 74 218 | a: ok 111 303 74 218 | b: ok 115 307 74 218 | a b: ok 115 307 74 218
-(D y x (g (g $b x)) $... y x) | alone: ok 12 12 9 9 | b: ok 40 64 9 9
-(D y x (g (g $p... $... $_) x $q... (g $...)) $... x (g y x (g y $q... $...))) | alone: ok 97 313 67 211
+(D y x (g (g $b x)) $... y x) | alone: ok 13 13 9 9 | b: ok 41 65 9 9
+(D y x (g (g $p... $... $_) x $q... (g $...)) $... x (g y x (g y $q... $...))) | alone: ok 113 377 83 275
 (D y x (g (g y) $q...) y x x) | alone: ok 19 43 18 42
 (D y x (g x (g $q...) $b x) y) | alone: ok 19 43 18 42 | b: ok 35 59 23 47
 (D y x (g x (g y)) y $...) | alone: ok 18 42 9 9
@@ -790,7 +790,7 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D y y $_ y) | alone: ok 5 5 4 4
 (D y y $_) | alone: ok 4 4 2 2
 (D y y $a $_ (g x x)) | alone: ok 9 9 7 7 | a: ok 24 24 7 7
-(D y y $a $q... $b) | alone: ok 20 68 2 2 | a: ok 47 143 2 2 | b: ok 47 143 2 2 | a b: ok 47 143 2 2
+(D y y $a $q... $b) | alone: ok 28 100 2 2 | a: ok 55 175 2 2 | b: ok 55 175 2 2 | a b: ok 55 175 2 2
 (D y y $a ; y y) | alone: ok 7 7 6 6 | a: ok 20 20 6 6
 (D y y $a) | alone: ok 4 4 2 2 | a: ok 12 12 2 2
 (D y y $b (g $b y)) | alone: ok 10 10 8 8 | b: ok 25 25 8 8
@@ -818,35 +818,35 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (D y y) | alone: ok 3 3 2 2
 (D y) | alone: ok 2 2 1 1
 (g $... $...) | alone: ok 17 65
-(g $... $b $q... y) y | alone: ok 9 9 8 8 | b: ok 137 521 102 390
-(g $... $p... $_) y $_ y | alone: ok 40 136 39 135
-(g $... $q... y) x x y | alone: ok 12 12 11 11
-(g $... $q...) $... x | alone: ok 30 102 30 102
-(g $... (g x $... y) x) y $q... $_ | alone: ok 23 47 20 44
-(g $... (g x y $p... y) x) $... ; $p... $b y | alone: ok 76 220 55 151 | b: third at 9 $... 167 503 55 151
-(g $... ; $a $a) y x ; (g $... x (g $... x $q...)) | alone: ok 41 89 41 89 | a: ok 73 169 73 169
-(g $... x y (g y $q...)) $... x | alone: ok 28 76 28 76
-(g $... y $a $q...) | alone: ok 12 36 1 1 | a: ok 53 173 1 1
-(g $... y y y) x y | alone: ok 11 11 10 10
-(g $... y) $... y $p... y | alone: ok 27 75 25 73
-(g $... y) x x x x x | alone: ok 15 15 14 14
+(g $... $b $q... y) y | alone: ok 11 11 10 10 | b: ok 137 521 102 390
+(g $... $p... $_) y $_ y | alone: ok 55 199 54 198
+(g $... $q... y) x x y | alone: ok 13 13 12 12
+(g $... $q...) $... x | alone: ok 31 103 31 103
+(g $... (g x $... y) x) y $q... $_ | alone: ok 26 50 22 46
+(g $... (g x y $p... y) x) $... ; $p... $b y | alone: ok 77 221 55 151 | b: third at 9 $... 168 504 55 151
+(g $... ; $a $a) y x ; (g $... x (g $... x $q...)) | alone: ok 44 92 44 92 | a: ok 75 171 75 171
+(g $... x y (g y $q...)) $... x | alone: ok 30 78 30 78
+(g $... y $a $q...) | alone: ok 13 37 1 1 | a: ok 54 174 1 1
+(g $... y y y) x y | alone: ok 12 12 11 11
+(g $... y) $... y $p... y | alone: ok 30 78 27 75
+(g $... y) x x x x x | alone: ok 16 16 15 15
 (g $...) | alone: ok 9 33
-(g $...) x y $p... (g y) | alone: ok 33 81 27 75
-(g $_ $a) y $... y (g x) y | alone: ok 28 52 20 44 | a: ok 64 136 20 44
-(g $_ $p... (g $_)) (g (g $q... x) $q... x y) | alone: ok 56 152 36 84
+(g $...) x y $p... (g y) | alone: ok 34 82 27 75
+(g $_ $a) y $... y (g x) y | alone: ok 29 53 20 44 | a: ok 65 137 20 44
+(g $_ $p... (g $_)) (g (g $q... x) $q... x y) | alone: ok 57 153 37 85
 (g $_ (g y y x)) y | alone: ok 11 11 10 10
 (g $_ x x) x x | alone: ok 10 10 9 9
 (g $_) | alone: ok 2 2
-(g $_) $q... y (g x) y | alone: ok 26 50 18 42
+(g $_) $q... y (g x) y | alone: ok 27 51 18 42
 (g $_) ; y y | alone: ok 9 9 8 8
 (g $a $p...) | alone: ok 10 34 | a: ok 23 71
 (g $a (g x $_ $q... $a) ; (g $q... x $b)) (g $p... $q...) | alone: ok 137 449 67 211 | a: ok 143 455 67 211 | b: ok 146 458 67 211 | a b: ok 146 458 67 211
-(g $a y (g $q... x)) y $_ | alone: ok 27 75 25 73 | a: ok 39 87 29 77
+(g $a y (g $q... x)) y $_ | alone: ok 35 107 33 105 | a: ok 47 119 37 109
 (g $a y) y x | alone: ok 9 9 8 8 | a: ok 19 19 8 8
 (g $b $... ; (g $_)) x $a y $b | alone: ok 31 55 27 51 | a: ok 45 69 27 51 | b: ok 45 69 27 51 | a b: ok 45 69 27 51
 (g $b $...) x (g $...) | alone: ok 35 107 24 72 | b: ok 49 121 30 78
-(g $b $q... x) y | alone: ok 22 70 21 69 | b: ok 33 81 26 74
-(g $b $q... y) (g $... $p...) | alone: ok 27 75 6 6 | b: ok 60 180 30 102
+(g $b $q... x) y | alone: ok 30 102 29 101 | b: ok 33 81 26 74
+(g $b $q... y) (g $... $p...) | alone: ok 28 76 6 6 | b: ok 60 180 30 102
 (g $b (g $p... $p... $...) y $...) | alone: ok 39 135 30 102 | b: ok 56 176 30 102
 (g $b (g x x $...)) y x | alone: ok 20 44 19 43 | b: ok 31 55 22 46
 (g $b (g x x $q...) x) x x x | alone: ok 23 47 22 46 | b: ok 37 61 26 50
@@ -855,206 +855,206 @@ $b y | alone: ok 5 5 4 4 | b: ok 10 10 4 4
 (g $b y y (g y ; y)) y ; y y (g y (g y y y y) $_) | alone: ok 31 31 27 27 | b: ok 61 61 27 27
 (g $b) (g $p... y x $p...) ; (g (g $b x) (g x)) x | alone: ok 37 61 36 60 | b: ok 59 83 36 60
 (g $p... $... $q... $a) ; x $a | alone: ok 170 674 166 670 | a: ok 181 685 166 670
-(g $p... $... (g $...)) $a | alone: ok 17 41 | a: ok 22 46
+(g $p... $... (g $...)) $a | alone: ok 18 42 | a: ok 23 47
 (g $p... $...) y x y y | alone: ok 27 75 26 74
 (g $p... $a (g x x $...)) $a | alone: ok 42 114 24 72 | a: ok 50 122 24 72
-(g $p... $b $...) | alone: ok 18 66 | b: ok 113 449
-(g $p... x (g y) x) (g (g $q...) $q...) ; x y | alone: ok 49 121 48 120
+(g $p... $b $...) | alone: ok 19 67 | b: ok 114 450
+(g $p... x (g y) x) (g (g $q...) $q...) ; x y | alone: ok 50 122 49 121
 (g $p... x x (g y x $p...)) x ; ; (g (g $a) $q...) (g x) | alone: ok 72 216 70 214 | a: ok 89 233 73 217
-(g $p... x y $p...) $q... y | alone: ok 32 104 30 102
-(g $p... x y) (g x) $_ | alone: ok 13 13 10 10
-(g $p... x) | alone: ok 17 65 15 63
-(g $p... x) y x $q... (g $a $b) y | alone: ok 47 119 37 109 | a: ok 79 199 37 109 | b: ok 79 199 37 109 | a b: ok 79 199 37 109
+(g $p... x y $p...) $q... y | alone: ok 33 105 30 102
+(g $p... x y) (g x) $_ | alone: ok 14 14 11 11
+(g $p... x) | alone: ok 25 97 22 94
+(g $p... x) y x $q... (g $a $b) y | alone: ok 57 153 46 142 | a: ok 89 233 46 142 | b: ok 89 233 46 142 | a b: ok 89 233 46 142
 (g $p... y $...) y (g (g y) $p... (g y)) | alone: ok 79 247 58 178
-(g $p... y) | alone: ok 3 3 1 1
+(g $p... y) | alone: ok 4 4 1 1
 (g $p...) | alone: ok 9 33
 (g $p...) $p... y $p... x | alone: ok 88 304 87 303
 (g $p...) (g (g y x) $... $q...) $q... (g $...) | alone: ok 181 685 53 173
 (g $p...) x $b ; $a x | alone: ok 20 44 19 43 | a: ok 32 56 19 43 | b: ok 32 56 19 43 | a b: ok 32 56 19 43
 (g $p...) y y x x x | alone: ok 21 45 20 44
 (g $q... $...) ; y ; y | alone: ok 25 73 24 72
-(g $q... $b) $a $... (g (g $p... $... x) (g x x y $b)) | alone: ok 86 254 42 114 | a: ok 111 327 42 114 | b: ok 111 327 42 114 | a b: ok 111 327 42 114
+(g $q... $b) $a $... (g (g $p... $... x) (g x x y $b)) | alone: ok 102 318 42 114 | a: ok 127 391 42 114 | b: ok 127 391 42 114 | a b: ok 127 391 42 114
 (g $q... $p...) | alone: ok 17 65
 (g $q... $q... x y) x | alone: ok 30 102 29 101
-(g $q... $q... x) y y $p... $b | alone: ok 42 138 39 135 | b: ok 131 863 39 135
-(g $q... (g y y $...) $...) y y | alone: ok 28 76 27 75
-(g $q... ; $...) (g y ; x $p...) | alone: ok 40 112 30 78
-(g $q... x) | alone: ok 17 65 15 63
+(g $q... $q... x) y y $p... $b | alone: ok 43 139 39 135 | b: ok 132 864 39 135
+(g $q... (g y y $...) $...) y y | alone: ok 29 77 28 76
+(g $q... ; $...) (g y ; x $p...) | alone: ok 42 114 32 80
+(g $q... x) | alone: ok 25 97 22 94
 (g $q...) $a x | alone: ok 15 39 14 38 | a: ok 22 46 14 38
-(g $q...) y $... y | alone: ok 24 72 22 70
+(g $q...) y $... y | alone: ok 25 73 22 70
 (g $q...) y x y | alone: ok 17 41 16 40
-(g (g $... $... x) $a x $q...) x $p... x y | alone: ok 61 205 58 202 | a: ok 101 317 63 207
+(g (g $... $... x) $a x $q...) x $p... x y | alone: ok 77 269 73 265 | a: ok 117 381 78 270
 (g (g $... $a)) $a | alone: ok 31 79 | a: ok 39 87
-(g (g $... $p... x y) x x x) | alone: ok 11 11 10 10
-(g (g $... $q... y y)) | alone: ok 8 8 3 3
-(g (g $... x $p...)) y y x | alone: ok 28 76 27 75
-(g (g $... x)) $b x x | alone: ok 27 75 26 74 | b: ok 36 84 26 74
+(g (g $... $p... x y) x x x) | alone: ok 12 12 11 11
+(g (g $... $q... y y)) | alone: ok 9 9 3 3
+(g (g $... x $p...)) y y x | alone: ok 29 77 28 76
+(g (g $... x)) $b x x | alone: ok 35 107 34 106 | b: ok 44 116 34 106
 (g (g $...) ; y x) y | alone: ok 18 42 17 41
 (g (g $_ y y)) (g x) x | alone: ok 15 15 14 14
 (g (g $_ y)) (g $b (g $b $...) $q...) $b x (g y $b) y | alone: ok 53 101 52 100 | b: ok 79 127 52 100
 (g (g $b x x) $...) ; y (g x) x | alone: ok 26 50 25 49 | b: ok 42 66 28 52
-(g (g $p... $... y) (g x) y) $... (g $a x) (g (g x y x y)) | alone: ok 52 76 29 53 | a: ok 89 161 29 53
-(g (g $p... $b) $q... $b) y x $_ | alone: ok 79 271 77 269 | b: ok 78 222 66 210
+(g (g $p... $... y) (g x) y) $... (g $a x) (g (g x y x y)) | alone: ok 55 79 30 54 | a: ok 92 164 30 54
+(g (g $p... $b) $q... $b) y x $_ | alone: ok 87 303 85 301 | b: ok 78 222 66 210
 (g (g $p... $p... x $...)) | alone: ok 29 101 29 101
-(g (g $p... y $... y) x y) | alone: ok 10 10 9 9
-(g (g $p... y y) $... y) | alone: ok 9 9 7 7
+(g (g $p... y $... y) x y) | alone: ok 12 12 11 11
+(g (g $p... y y) $... y) | alone: ok 11 11 8 8
 (g (g $p...) x (g $b) x) (g y y) | alone: ok 24 48 22 46 | b: ok 38 62 27 51
-(g (g $q... y)) (g y y $...) | alone: ok 21 45 11 11
+(g (g $q... y)) (g y y $...) | alone: ok 22 46 12 12
 (g (g $q...)) (g (g y y x) $p...) $q... y | alone: ok 68 188 50 122
-(g (g x $a)) ; $... ; (g y $...) | alone: ok 31 79 19 43 | a: ok 60 156 19 43
+(g (g x $a)) ; $... ; (g y $...) | alone: ok 32 80 20 44 | a: ok 61 157 20 44
 (g (g x $p...) $p... x) y x y | alone: ok 41 113 40 112
 (g (g x x)) | alone: ok 6 6 4 4
-(g (g x y x y) $p...) y $... y x (g y) | alone: ok 39 87 31 79
-(g (g x y) $q... y $q...) (g $... (g $_) (g x x) y) | alone: ok 35 59 20 44
-(g (g x) $b) (g $q... (g x) (g x) (g y)) x ; x | alone: ok 32 32 31 31 | b: ok 47 47 31 31
+(g (g x y x y) $p...) y $... y x (g y) | alone: ok 40 88 31 79
+(g (g x y) $q... y $q...) (g $... (g $_) (g x x) y) | alone: ok 36 60 20 44
+(g (g x) $b) (g $q... (g x) (g x) (g y)) x ; x | alone: ok 33 33 32 32 | b: ok 48 48 32 32
 (g (g x) $b) x | alone: ok 9 9 8 8 | b: ok 19 19 8 8
 (g (g x) (g y $q...) $p...) | alone: ok 25 73 7 7
-(g (g x) x (g y $... $...) y) $... y | alone: ok 38 110 36 108
-(g (g x)) $... y | alone: ok 17 41 15 39
-(g (g y $a ; x)) $_ $q... x y | alone: ok 24 48 21 45 | a: ok 65 161 21 45
-(g (g y $q...)) ; $q... (g $... y y) | alone: ok 52 148 48 144
-(g (g y x $...) ; (g y)) $... y | alone: ok 30 78 28 76
+(g (g x) x (g y $... $...) y) $... y | alone: ok 39 111 36 108
+(g (g x)) $... y | alone: ok 18 42 15 39
+(g (g y $a ; x)) $_ $q... x y | alone: ok 25 49 21 45 | a: ok 66 162 21 45
+(g (g y $q...)) ; $q... (g $... y y) | alone: ok 53 149 48 144
+(g (g y x $...) ; (g y)) $... y | alone: ok 31 79 28 76
 (g (g y x) $q... $a) $a x | alone: ok 34 82 33 81 | a: ok 44 92 33 81
-(g (g y x) y $p... x) ; y y ; y | alone: ok 32 80 31 79
-(g (g y y $b) y $...) (g $... y) (g x) | alone: ok 28 52 26 50 | b: ok 42 66 30 54
+(g (g y x) y $p... x) ; y y ; y | alone: ok 40 112 39 111
+(g (g y y $b) y $...) (g $... y) (g x) | alone: ok 29 53 27 51 | b: ok 43 67 31 55
 (g (g y) (g x y x $b)) y x | alone: ok 16 16 15 15 | b: ok 33 33 15 15
 (g (g y)) x (g (g y $p... $q...)) | alone: ok 33 81 13 13
 (g x $a x) y (g x x) (g y $q... $q... $...) | alone: ok 45 117 19 19 | a: ok 61 133 19 19
-(g x $p... $b y) x x | alone: ok 11 11 10 10 | b: ok 41 89 32 80
-(g x $p...) $... $q... x | alone: together at 5 $q... 32 104 32 104
-(g x $q... $b) (g y) (g $a) $_ x x | alone: ok 37 85 36 84 | a: ok 54 102 36 84 | b: ok 60 108 41 89 | a b: ok 60 108 41 89
-(g x $q...) $... y y | alone: ok 25 73 22 70
-(g x (g $... $... $b y) ; (g x)) x | alone: ok 16 16 15 15 | b: ok 91 283 84 276
-(g x (g $... x $p...)) x | alone: ok 25 73 24 72
+(g x $p... $b y) x x | alone: ok 12 12 11 11 | b: ok 41 89 32 80
+(g x $p...) $... $q... x | alone: together at 5 $q... 33 105 33 105
+(g x $q... $b) (g y) (g $a) $_ x x | alone: ok 45 117 44 116 | a: ok 62 134 44 116 | b: ok 60 108 41 89 | a b: ok 60 108 41 89
+(g x $q...) $... y y | alone: ok 26 74 22 70
+(g x (g $... $... $b y) ; (g x)) x | alone: ok 17 17 16 16 | b: ok 91 283 84 276
+(g x (g $... x $p...)) x | alone: ok 26 74 25 73
 (g x (g $_) $q...) x y | alone: ok 19 43 18 42
 (g x (g $a ; x y)) | alone: ok 10 10 8 8 | a: ok 21 21 8 8
-(g x (g $q... x y y) $_) (g $p... y $_ y) $_ y | alone: ok 24 24 23 23
-(g x (g x $_ $... y) ; $p...) | alone: ok 19 43 7 7
-(g x (g x ; x)) y $q... ; y | alone: ok 23 47 20 44
+(g x (g $q... x y y) $_) (g $p... y $_ y) $_ y | alone: ok 26 26 25 25
+(g x (g x $_ $... y) ; $p...) | alone: ok 20 44 7 7
+(g x (g x ; x)) y $q... ; y | alone: ok 24 48 20 44
 (g x (g x ; x)) y (g x) x | alone: ok 19 19 18 18
-(g x (g x x y) x) $p... x | alone: ok 21 45 21 45
+(g x (g x x y) x) $p... x | alone: ok 22 46 22 46
 (g x (g y $p... $p...)) x $b | alone: ok 27 75 25 73 | b: ok 34 82 25 73
 (g x x $...) | alone: ok 11 35 2 2
 (g x x $q...) (g x) | alone: ok 19 43 16 40
-(g x x (g $... y $_)) x x | alone: ok 14 14 13 13
+(g x x (g $... y $_)) x x | alone: ok 15 15 14 14
 (g x x (g $p...)) y y | alone: ok 19 43 18 42
 (g x x (g $q...) y) x $_ x | alone: ok 22 46 21 45
-(g x x (g x)) (g $b $p... x y) $... $a | alone: ok 29 53 23 47 | a: ok 115 751 23 47 | b: ok 102 294 41 113 | a b: ok 137 821 41 113
+(g x x (g x)) (g $b $p... x y) $... $a | alone: ok 31 55 23 47 | a: ok 117 753 23 47 | b: ok 103 295 41 113 | a b: ok 138 822 41 113
 (g x x x) | alone: ok 4 4 3 3
 (g x x y) x | alone: ok 8 8 7 7
 (g x x) x y y | alone: ok 11 11 10 10
 (g x x) y y y x | alone: ok 13 13 12 12
-(g x y $b (g y y)) ; $p... y | alone: ok 22 46 20 44 | b: ok 53 125 20 44
-(g x y $b y) (g $p... x) $q... $b x | alone: ok 45 117 45 117 | b: ok 131 419 125 413
+(g x y $b (g y y)) ; $p... y | alone: ok 23 47 20 44 | b: ok 54 126 20 44
+(g x y $b y) (g $p... x) $q... $b x | alone: ok 54 150 54 150 | b: ok 140 452 134 446
 (g x y $q...) $b x x y (g (g $p...) x (g x y $b $q...) $_) | alone: ok 65 161 41 89 | b: ok 79 175 41 89
 (g x y x x) | alone: ok 5 5 4 4
-(g x y y y) $q... ; (g x y) | alone: ok 28 52 18 42
+(g x y y y) $q... ; (g x y) | alone: ok 29 53 18 42
 (g x y) | alone: ok 3 3 2 2
 (g x y) x | alone: ok 7 7 6 6
 (g x) | alone: ok 2 2 1 1
-(g x) (g $a $q...) $... (g (g y) (g y x $...)) x | alone: ok 48 120 29 77 | a: ok 81 201 32 80
+(g x) (g $a $q...) $... (g (g y) (g y x $...)) x | alone: ok 49 121 29 77 | a: ok 82 202 32 80
 (g x) x | alone: ok 6 6 5 5
-(g x) x $... (g (g $q... $p...) x) y | alone: ok 40 112 17 41
+(g x) x $... (g (g $q... $p...) x) y | alone: ok 41 113 17 41
 (g x) y $_ (g (g x ; ; x)) $_ x | alone: ok 22 22 21 21
 (g x) y (g x y y) | alone: ok 14 14 12 12
-(g y $... y) x $b | alone: ok 10 10 8 8 | b: ok 17 17 8 8
+(g y $... y) x $b | alone: ok 11 11 9 9 | b: ok 18 18 9 9
 (g y $_ x) | alone: ok 4 4 3 3
-(g y $a x x) $q... $a | alone: ok 22 46 14 38 | a: ok 86 278 14 38
+(g y $a x x) $q... $a | alone: ok 23 47 14 38 | a: ok 87 279 14 38
 (g y $b (g y y y)) y (g y y y $_) y | alone: ok 24 24 23 23 | b: ok 46 46 23 23
 (g y $p... x (g $a)) $b (g (g x y) (g $p... x) y $...) (g y (g $p... y x)) $p... y | alone: ok 124 364 106 298 | a: ok 213 597 106 298 | b: ok 213 597 106 298 | a b: ok 213 597 106 298
-(g y $p... x) (g x) x $_ | alone: ok 29 77 27 75
+(g y $p... x) (g x) x $_ | alone: ok 37 109 35 107
 (g y $q... $a (g x y $q...)) | alone: ok 40 136 24 72 | a: ok 67 211 24 72
 (g y $q...) (g x $_ y) x | alone: ok 21 45 20 44
-(g y (g $...)) $q... y x | alone: ok 27 75 24 72
+(g y (g $...)) $q... y x | alone: ok 28 76 24 72
 (g y (g x $q...) ; $_) (g x (g y $_ y $...)) | alone: ok 35 83 24 48
 (g y (g x x) $...) x x | alone: ok 20 44 19 43
 (g y ; y $_) $a (g x x y) x | alone: ok 18 18 17 17 | a: ok 36 36 17 17
-(g y x $... y) | alone: ok 5 5 3 3
+(g y x $... y) | alone: ok 6 6 3 3
 (g y x $b $q...) $q... $a x (g x y x) | alone: ok 55 151 31 79 | a: ok 110 278 31 79 | b: ok 110 278 31 79 | a b: ok 110 278 31 79
-(g y x $p... $_) ; y | alone: ok 24 72 23 71
-(g y x (g x $a) $p...) $... y x | alone: ok 30 78 27 75 | a: ok 61 157 32 80
+(g y x $p... $_) ; y | alone: ok 32 104 31 103
+(g y x (g x $a) $p...) $... y x | alone: ok 31 79 27 75 | a: ok 62 158 32 80
 (g y x (g y $a $_)) | alone: ok 11 11 5 5 | a: ok 23 23 5 5
 (g y x ; (g y x x)) x | alone: ok 13 13 12 12
 (g y x x) | alone: ok 4 4 3 3
 (g y x y (g $a ; y)) $p... $p... y | alone: together at 9 $p... 45 141 28 76 | a: together at 9 $p... 85 253 28 76
 (g y x y (g x)) y (g $_ x x $...) | alone: ok 26 50 16 16
-(g y x) $_ $p... x y | alone: ok 20 44 17 41
+(g y x) $_ $p... x y | alone: ok 21 45 17 41
 (g y x) y y | alone: ok 9 9 8 8
 (g y y $q...) | alone: ok 11 35 2 2
 (g y y (g $a $q...)) (g y $q... x $...) | alone: ok 55 151 45 117 | a: ok 61 157 45 117
-(g y y (g x x)) (g (g $q... y) (g x y) $b) | alone: ok 22 22 18 18 | b: ok 39 39 18 18
+(g y y (g x x)) (g (g $q... y) (g x y) $b) | alone: ok 23 23 19 19 | b: ok 40 40 19 19
 (g y y x (g $_ ; x)) x ; $_ y y | alone: ok 20 20 19 19
-(g y y y y) (g y $p... y) (g x) | alone: ok 20 20 18 18
+(g y y y y) (g y $p... y) (g x) | alone: ok 21 21 19 19
 (g y y y) (g $a $p...) | alone: ok 19 43 6 6 | a: ok 32 56 6 6
 (g y y) ; y | alone: ok 8 8 7 7
 (g y) | alone: ok 2 2 1 1
 (g y) $b | alone: ok 6 6 3 3 | b: ok 13 13 3 3
-(g y) $p... $q... $b y | alone: together at 4 $q... 26 74 22 70 | b: together at 4 $q... 129 465 22 70
-(g y) (g $p... $b) | alone: ok 24 72 4 4 | b: ok 36 84 4 4
+(g y) $p... $q... $b y | alone: together at 4 $q... 27 75 22 70 | b: together at 4 $q... 130 466 22 70
+(g y) (g $p... $b) | alone: ok 32 104 4 4 | b: ok 36 84 4 4
 (g y) (g $q...) | alone: ok 16 40 4 4
 (g y) x x (g (g x $p...)) | alone: ok 23 47 12 12
 x | alone: ok 0 0 0 0
-x $... $_ $... x | alone: ok 102 390 97 385
-x $... $a $... (g x) | alone: ok 105 393 37 133 | a: ok 446 4814 37 133
-x $... (g $_) $_ x | alone: ok 45 141 22 70
-x $... (g $a) (g y y) x y | alone: ok 73 241 23 71 | a: ok 125 389 23 71
-x $... (g $p...) | alone: ok 30 102 29 101
-x $... x y $p... (g x x) | alone: ok 49 145 38 134
-x $... y (g x) $p... (g x $p...) | alone: third at 6 $p... 86 302 68 236
-x $... y y | alone: ok 23 71 20 68
+x $... $_ $... x | alone: ok 134 518 127 511
+x $... $a $... (g x) | alone: ok 137 521 37 133 | a: ok 478 4942 37 133
+x $... (g $_) $_ x | alone: ok 53 173 22 70
+x $... (g $a) (g y y) x y | alone: ok 81 273 23 71 | a: ok 133 421 23 71
+x $... (g $p...) | alone: ok 38 134 36 132
+x $... x y $p... (g x x) | alone: ok 58 178 38 134
+x $... y (g x) $p... (g x $p...) | alone: third at 6 $p... 94 334 76 268
+x $... y y | alone: ok 31 103 20 68
 x $a | alone: ok 5 5 3 3 | a: ok 10 10 3 3
 x $a $b | alone: ok 9 9 6 6 | a: ok 16 16 6 6 | b: ok 16 16 6 6 | a b: ok 16 16 6 6
 x $a y (g $p...) x (g (g y) y y) | alone: ok 31 55 29 53 | a: ok 50 74 29 53
 x $b (g y (g y) $p... $p...) | alone: ok 29 77 10 10 | b: ok 36 84 10 10
 x $b ; y ; x | alone: ok 12 12 10 10 | b: ok 23 23 10 10
-x $p... $... (g $q... (g $...)) | alone: together at 3 $... 66 234 64 232
-x $p... $... y $_ | alone: together at 3 $... 58 202 37 133
-x $p... $... y x x | alone: together at 3 $... 62 206 38 134
+x $p... $... (g $q... (g $...)) | alone: together at 3 $... 82 298 79 295
+x $p... $... y $_ | alone: together at 3 $... 73 265 37 133
+x $p... $... y x x | alone: together at 3 $... 77 269 38 134
 x $p... $p... x | alone: together at 3 $p... 83 323 80 320
 x $p... $q... $q... y y | alone: together at 3 $q... 336 3918 52 196
-x $p... (g $a) $a x | alone: ok 63 207 22 70 | a: ok 109 349 22 70
-x $p... (g (g x x) (g $p...) (g $q... $a $a)) x | alone: ok 251 1319 20 68 | a: ok 265 1309 20 68
+x $p... (g $a) $a x | alone: ok 71 239 22 70 | a: ok 117 381 22 70
+x $p... (g (g x x) (g $p...) (g $q... $a $a)) x | alone: ok 259 1351 20 68 | a: ok 265 1309 20 68
 x $p... (g x x (g y $p... y) $...) x | alone: ok 192 1092 20 68
-x $p... x $q... y | alone: ok 71 263 37 133
-x $p... x y | alone: ok 24 72 21 69
-x $q... $_ | alone: ok 36 132 33 129
+x $p... x $q... y | alone: ok 102 390 37 133
+x $p... x y | alone: ok 32 104 21 69
+x $q... $_ | alone: ok 44 164 40 160
 x $q... $q... y | alone: together at 3 $q... 159 1779 35 131
 x $q... (g (g y) (g $q... $_ $...)) | alone: ok 193 1117 19 67
 x $q... ; (g x (g $q... $q...)) | alone: ok 176 1052 19 67
-x $q... x y | alone: ok 24 72 21 69
-x $q... x y x y | alone: ok 29 77 24 72
-x $q... y | alone: ok 21 69 19 67
-x $q... y $a (g (g $p...) $b x) y | alone: ok 41 113 23 71 | a: ok 87 255 23 71 | b: ok 100 292 23 71 | a b: ok 100 292 23 71
-x (g $... x) | alone: ok 21 69 18 66
+x $q... x y | alone: ok 32 104 21 69
+x $q... x y x y | alone: ok 37 109 24 72
+x $q... y | alone: ok 29 101 19 67
+x $q... y $a (g (g $p...) $b x) y | alone: ok 49 145 23 71 | a: ok 95 287 23 71 | b: ok 95 263 23 71 | a b: ok 95 263 23 71
+x (g $... x) | alone: ok 29 101 25 97
 x (g $_ x) $_ x | alone: ok 13 13 11 11
-x (g $b $p... x) | alone: ok 22 70 19 67 | b: ok 33 81 21 69
-x (g $q... $p... ; (g $q...)) x | alone: ok 73 241 71 239
-x (g $q... (g y $p... x) y) ; $a y x | alone: ok 35 83 33 81 | a: ok 47 95 33 81
-x (g $q... y y) y (g y) (g $q... $p... y) y | alone: ok 52 124 51 123
+x (g $b $p... x) | alone: ok 30 102 26 98 | b: ok 33 81 21 69
+x (g $q... $p... ; (g $q...)) x | alone: ok 81 273 79 271
+x (g $q... (g y $p... x) y) ; $a y x | alone: ok 44 116 42 114 | a: ok 56 128 42 114
+x (g $q... y y) y (g y) (g $q... $p... y) y | alone: ok 53 125 52 124
 x (g (g $p...)) y | alone: ok 17 41 16 40
 x (g (g x x y y)) | alone: ok 11 11 8 8
-x (g (g x y) $... x y) | alone: ok 12 12 8 8
-x (g x $... (g $p... x $q... y)) x | alone: ok 16 16 14 14
+x (g (g x y) $... x y) | alone: ok 13 13 8 8
+x (g x $... (g $p... x $q... y)) x | alone: ok 19 19 17 17
 x (g x $_ $q...) x | alone: ok 18 42 16 40
 x (g x $b $p... x) x (g x (g y) $p...) | alone: ok 80 224 60 156 | b: ok 90 234 60 156
 x (g x $b x (g y)) x $_ $_ | alone: ok 20 20 16 16 | b: ok 38 38 16 16
-x (g x x x) $... x x | alone: ok 31 79 30 78
-x (g x x) $p... $q... (g x) | alone: together at 6 $q... 49 145 41 137
-x (g x y ; $q...) (g (g $p... x) y $a) | alone: ok 39 111 36 108 | a: ok 51 123 36 108
+x (g x x x) $... x x | alone: ok 32 80 31 79
+x (g x x) $p... $q... (g x) | alone: together at 6 $q... 50 146 41 137
+x (g x y ; $q...) (g (g $p... x) y $a) | alone: ok 47 143 44 140 | a: ok 59 155 44 140
 x (g x y ; x) (g x) (g y) (g y y x x) y | alone: ok 26 26 25 25
 x (g x y) ; x y | alone: ok 13 13 12 12
 x (g x) | alone: ok 6 6 4 4
 x (g y $...) x $b x x | alone: ok 26 50 24 48 | b: ok 39 63 24 48
-x (g y $p... x) y | alone: ok 24 72 23 71
+x (g y $p... x) y | alone: ok 32 104 31 103
 x (g y (g $p...)) | alone: ok 16 40 4 4
-x (g y) (g $... $q... (g y)) x y | alone: ok 21 21 20 20
-x ; $... (g (g $...)) | alone: ok 33 105 18 66
-x ; $... (g x) | alone: ok 26 74 20 68
-x ; $... ; y | alone: ok 24 72 21 69
-x ; $q... (g (g x x) (g $p... $_ $... x) y (g $_ x y x)) | alone: ok 68 212 20 68
-x ; $q... y $a | alone: ok 25 73 22 70 | a: ok 51 147 22 70
+x (g y) (g $... $q... (g y)) x y | alone: ok 22 22 21 21
+x ; $... (g (g $...)) | alone: ok 34 106 18 66
+x ; $... (g x) | alone: ok 27 75 20 68
+x ; $... ; y | alone: ok 25 73 21 69
+x ; $q... (g (g x x) (g $p... $_ $... x) y (g $_ x y x)) | alone: ok 85 277 20 68
+x ; $q... y $a | alone: ok 26 74 22 70 | a: ok 52 148 22 70
 x ; (g $q... $_ $p... $q...) y | alone: ok 54 198 53 197
-x ; (g x) $p... (g y y x) | alone: ok 34 82 24 72
+x ; (g x) $p... (g y y x) | alone: ok 35 83 24 72
 x ; (g x) y (g y x x) | alone: ok 15 15 13 13
 x ; ; $a (g (g $b ; y $...) y) | alone: ok 24 48 22 46 | a: ok 33 57 22 46 | b: ok 41 65 26 50 | a b: ok 41 65 26 50
 x ; ; y | alone: ok 6 6 5 5
@@ -1062,34 +1062,34 @@ x ; x $_ | alone: ok 9 9 6 6
 x ; x $_ ; x | alone: ok 15 15 12 12
 x ; x $b | alone: ok 9 9 6 6 | b: ok 17 17 6 6
 x ; y | alone: ok 5 5 4 4
-x ; y $... x | alone: ok 25 73 24 72
+x ; y $... x | alone: ok 26 74 25 73
 x ; y $b y | alone: ok 10 10 9 9 | b: ok 20 20 9 9
 x ; y x | alone: ok 8 8 6 6
 x x | alone: ok 5 5 3 3
-x x $... ; $q... (g y (g y x x) $b (g y y $q... $...)) | alone: third at 4 $q... 101 341 74 242 | b: third at 4 $q... 178 610 74 242
-x x $... x | alone: ok 48 168 44 164
-x x $... x y | alone: ok 36 108 33 105
+x x $... ; $q... (g y (g y x x) $b (g y y $q... $...)) | alone: third at 4 $q... 109 373 82 274 | b: third at 4 $q... 186 642 82 274
+x x $... x | alone: ok 56 200 51 195
+x x $... x y | alone: ok 44 140 33 105
 x x $_ (g $...) | alone: ok 21 45 6 6
-x x $p... ; $b | alone: ok 34 106 31 103 | b: ok 87 303 72 288
+x x $p... ; $b | alone: ok 42 138 37 133 | b: ok 95 335 78 318
 x x (g $b (g y) $b) | alone: ok 15 15 9 9 | b: ok 30 30 9 9
-x x (g (g $q... x)) y | alone: ok 28 76 27 75
+x x (g (g $q... x)) y | alone: ok 36 108 35 107
 x x (g x $_ x (g $_ y y)) | alone: ok 16 16 13 13
 x x (g x) | alone: ok 9 9 7 7
-x x ; (g $... x (g $... y $b) x) | alone: ok 17 17 8 8 | b: ok 62 134 45 117
+x x ; (g $... x (g $... y $b) x) | alone: ok 19 19 8 8 | b: ok 62 134 45 117
 x x ; y | alone: ok 8 8 7 7
 x x x | alone: ok 9 9 6 6
-x x x $... x (g y x) | alone: ok 76 244 46 142
+x x x $... x (g y x) | alone: ok 84 276 46 142
 x x x x | alone: ok 14 14 10 10
 x x y | alone: ok 7 7 6 6
 x x y $b $_ | alone: ok 14 14 11 11 | b: ok 25 25 11 11
 x x y (g $_ y y) x (g $_ x y y) | alone: ok 23 23 21 21
 x x y ; $a (g $q... x (g $q...) $...) | alone: ok 57 177 13 13 | a: ok 69 189 13 13
 x y | alone: ok 4 4 3 3
-x y $... x x $b | alone: ok 30 78 29 77 | b: ok 147 903 129 861
+x y $... x x $b | alone: ok 31 79 30 78 | b: ok 148 904 130 862
 x y $_ | alone: ok 7 7 5 5
 x y $a | alone: ok 7 7 5 5 | a: ok 14 14 5 5
-x y $a $p... (g y $a) y | alone: ok 38 86 25 73 | a: ok 72 168 25 73
-x y $q... x | alone: ok 24 72 23 71
+x y $a $p... (g y $a) y | alone: ok 39 87 25 73 | a: ok 73 169 25 73
+x y $q... x | alone: ok 25 73 24 72
 x y (g $q...) | alone: ok 15 39 4 4
 x y (g y) y | alone: ok 10 10 9 9
 x y ; $a | alone: ok 8 8 5 5 | a: ok 16 16 5 5
@@ -1097,91 +1097,91 @@ x y ; (g $q... $...) x y | alone: ok 30 78 28 76
 x y ; (g x $... x (g y $p... y $p...)) y (g x (g $q...) $p...) | alone: ok 91 259 62 158
 x y x | alone: ok 7 7 5 5
 x y x $_ y | alone: ok 13 13 11 11
-x y x (g (g y y ; x) $... $_) $b | alone: ok 35 83 15 15 | b: ok 46 94 15 15
-x y x x $p... x | alone: ok 30 78 29 77
+x y x (g (g y y ; x) $... $_) $b | alone: ok 43 115 15 15 | b: ok 54 126 15 15
+x y x x $p... x | alone: ok 31 79 30 78
 x y x x y x | alone: ok 17 17 14 14
 x y x y y | alone: ok 12 12 11 11
 x y y | alone: ok 6 6 5 5
 x y y y | alone: ok 8 8 7 7
 y | alone: ok 0 0 0 0
-y $... $... $b $b y | alone: together at 3 $... 31 79 21 69 | b: together at 3 $... 183 663 21 69
-y $... $b | alone: ok 13 37 10 34 | b: ok 84 696 10 34
-y $... $b y x (g y x y y) | alone: ok 30 54 15 39 | b: ok 76 172 15 39
-y $... $p... y | alone: together at 3 $p... 23 71 19 67
-y $... ; $b $_ (g (g $p...) y) | alone: ok 30 78 13 37 | b: ok 59 155 13 37
-y $... x (g y (g x x $b) y) | alone: ok 31 55 12 36 | b: ok 71 167 12 36
-y $... x (g y (g y x y)) y y | alone: ok 35 59 15 39
-y $... x y | alone: ok 16 40 12 36
+y $... $... $b $b y | alone: together at 3 $... 32 80 21 69 | b: together at 3 $... 184 664 21 69
+y $... $b | alone: ok 14 38 10 34 | b: ok 85 697 10 34
+y $... $b y x (g y x y y) | alone: ok 31 55 15 39 | b: ok 77 173 15 39
+y $... $p... y | alone: together at 3 $p... 24 72 19 67
+y $... ; $b $_ (g (g $p...) y) | alone: ok 31 79 13 37 | b: ok 60 156 13 37
+y $... x (g y (g x x $b) y) | alone: ok 32 56 12 36 | b: ok 72 168 12 36
+y $... x (g y (g y x y)) y y | alone: ok 36 60 15 39
+y $... x y | alone: ok 17 41 12 36
 y $_ | alone: ok 4 4 2 2
 y $_ $a x x | alone: ok 10 10 9 9 | a: ok 21 21 9 9
-y $_ (g x ; x) y (g (g x) (g x y) $p... (g $q...)) x | alone: ok 37 61 36 60
+y $_ (g x ; x) y (g (g x) (g x y) $p... (g $q...)) x | alone: ok 38 62 37 61
 y $_ x (g $a y $...) | alone: ok 19 43 9 9 | a: ok 33 57 9 9
 y $_ y | alone: ok 7 7 5 5
 y $a | alone: ok 4 4 2 2 | a: ok 9 9 2 2
-y $a $b (g $_ x $q... y) (g y (g $q... x) $... y) | alone: ok 52 124 49 121 | a: ok 64 136 49 121 | b: ok 64 136 49 121 | a b: ok 64 136 49 121
-y $a $p... (g $... x $_) y | alone: ok 43 139 14 38 | a: ok 70 214 14 38
-y $a $q... $... y | alone: together at 4 $... 25 73 21 69 | a: together at 4 $... 109 397 21 69
+y $a $b (g $_ x $q... y) (g y (g $q... x) $... y) | alone: ok 53 125 49 121 | a: ok 65 137 49 121 | b: ok 65 137 49 121 | a b: ok 65 137 49 121
+y $a $p... (g $... x $_) y | alone: ok 52 172 14 38 | a: ok 79 247 14 38
+y $a $q... $... y | alone: together at 4 $... 26 74 21 69 | a: together at 4 $... 110 398 21 69
 y $a (g (g $q... $p...) y) | alone: ok 26 74 24 72 | a: ok 33 81 24 72
-y $a (g y $q... x) x $p... y | alone: ok 38 110 35 107 | a: ok 66 186 35 107
+y $a (g y $q... x) x $p... y | alone: ok 47 143 43 139 | a: ok 75 219 43 139
 y $a (g y) $_ | alone: ok 10 10 7 7 | a: ok 21 21 7 7
 y $a x $_ | alone: ok 8 8 6 6 | a: ok 17 17 6 6
 y $a y | alone: ok 7 7 5 5 | a: ok 14 14 5 5
-y $a y (g (g $_ x $p...) $... $... x) ; y | alone: ok 58 178 56 176 | a: ok 70 190 56 176
+y $a y (g (g $_ x $p...) $... $... x) ; y | alone: ok 73 241 71 239 | a: ok 85 253 71 239
 y $b | alone: ok 4 4 2 2 | b: ok 9 9 2 2
 y $b (g $_ y) ; y | alone: ok 13 13 11 11 | b: ok 26 26 11 11
-y $b (g (g $q... y $...) $...) y (g y) | alone: ok 35 83 33 81 | b: ok 48 96 33 81
+y $b (g (g $q... y $...) $...) y (g y) | alone: ok 36 84 34 82 | b: ok 49 97 34 82
 y $b y | alone: ok 7 7 5 5 | b: ok 14 14 5 5
-y $p... $... $a $p... $b | alone: together at 3 $... 33 105 27 99 | a: together at 3 $... 2117 87071 27 99 | b: together at 3 $... 2117 87071 27 99 | a b: together at 3 $... 2227 89233 27 99
-y $p... $a $b | alone: ok 15 39 11 35 | a: ok 104 764 11 35 | b: ok 104 764 11 35 | a b: ok 104 764 11 35
-y $p... $b (g $_ y) | alone: ok 21 45 12 36 | b: ok 57 153 12 36
+y $p... $... $a $p... $b | alone: together at 3 $... 34 106 27 99 | a: together at 3 $... 2118 87072 27 99 | b: together at 3 $... 2118 87072 27 99 | a b: together at 3 $... 2228 89234 27 99
+y $p... $a $b | alone: ok 16 40 11 35 | a: ok 105 765 11 35 | b: ok 105 765 11 35 | a b: ok 105 765 11 35
+y $p... $b (g $_ y) | alone: ok 22 46 12 36 | b: ok 58 154 12 36
 y $p... $p... y | alone: together at 3 $p... 37 133 19 67
-y $p... (g x y) | alone: ok 19 43 11 35
-y $p... (g y $b $b $_) x x (g y y $q...) | alone: ok 44 92 23 47 | b: ok 87 183 23 47
-y $p... x | alone: ok 13 37 13 37
+y $p... (g x y) | alone: ok 20 44 11 35
+y $p... (g y $b $b $_) x x (g y y $q...) | alone: ok 45 93 24 48 | b: ok 88 184 24 48
+y $p... x | alone: ok 14 38 14 38
 y $p... x x $p... y | alone: ok 55 199 21 69
-y $p... x y (g $q... y $p...) | alone: ok 52 172 35 107
-y $p... y $_ $b | alone: ok 18 42 13 37 | b: ok 46 118 13 37
-y $p... y (g y) (g y $...) | alone: ok 32 80 17 41
-y $q... $b | alone: ok 13 37 10 34 | b: ok 84 696 10 34
+y $p... x y (g $q... y $p...) | alone: ok 53 173 35 107
+y $p... y $_ $b | alone: ok 19 43 13 37 | b: ok 47 119 13 37
+y $p... y (g y) (g y $...) | alone: ok 33 81 18 42
+y $q... $b | alone: ok 14 38 10 34 | b: ok 85 697 10 34
 y $q... (g y (g $q... $q... $_) ; (g y $p... $...)) | alone: ok 132 444 114 378
-y $q... (g y y) x | alone: ok 21 45 12 36
+y $q... (g y y) x | alone: ok 22 46 12 36
 y $q... x $q... (g (g $q... y $_ x)) | alone: ok 68 236 64 232
-y (g $... $p... $... y) | alone: ok 9 9 4 4
+y (g $... $p... $... y) | alone: ok 10 10 4 4
 y (g $...) y | alone: ok 16 40 14 38
 y (g $_ (g x) $q... x) ; (g $_ ; $q... y) | alone: ok 55 151 36 84
-y (g $_ (g x)) $... $a | alone: ok 20 44 15 39 | a: ok 105 741 15 39
+y (g $_ (g x)) $... $a | alone: ok 21 45 15 39 | a: ok 106 742 15 39
 y (g $_) | alone: ok 6 6 2 2
 y (g $a $... $q...) x (g y) | alone: ok 28 76 26 74 | a: ok 73 217 59 203
 y (g $p... $p... y) x | alone: ok 24 72 23 71
-y (g $p... (g $p... x x $...) (g $p... $q... x)) (g y) (g (g x) y y) | alone: ok 89 281 87 279
+y (g $p... (g $p... x x $...) (g $p... $q... x)) (g y) (g (g x) y y) | alone: ok 97 313 95 311
 y (g $q... (g y $q... y)) x $_ y (g x $p...) | alone: ok 54 150 44 116
-y (g $q... y) ; $p... y | alone: ok 20 44 17 41
+y (g $q... y) ; $p... y | alone: ok 22 46 18 42
 y (g $q...) | alone: ok 13 37 2 2
-y (g $q...) $... (g (g $a $a x y) $p...) x | alone: ok 43 115 23 71 | a: ok 75 195 23 71
-y (g $q...) $p... (g y (g y)) y | alone: ok 37 85 23 71
-y (g $q...) y $q... y (g $... y (g $p... y)) | alone: ok 69 189 63 183
-y (g (g $p... $p... x $_) x $... y) x | alone: ok 44 140 43 139
-y (g (g $q... x)) (g $q... y) (g $p... x $... x) x y | alone: ok 90 282 88 280
-y (g (g x y y x) $q... (g x $a y) y) | alone: ok 22 22 10 10 | a: ok 38 62 25 49
-y (g (g x y y) $_ x) $p... $... (g y y) | alone: together at 10 $... 38 86 29 77
-y (g (g y) x x) y $... (g y y (g $b x)) | alone: ok 38 62 22 46 | b: ok 77 149 22 46
+y (g $q...) $... (g (g $a $a x y) $p...) x | alone: ok 44 116 23 71 | a: ok 77 197 23 71
+y (g $q...) $p... (g y (g y)) y | alone: ok 38 86 23 71
+y (g $q...) y $q... y (g $... y (g $p... y)) | alone: ok 71 191 64 184
+y (g (g $p... $p... x $_) x $... y) x | alone: ok 45 141 44 140
+y (g (g $q... x)) (g $q... y) (g $p... x $... x) x y | alone: ok 106 346 104 344
+y (g (g x y y x) $q... (g x $a y) y) | alone: ok 23 23 10 10 | a: ok 38 62 25 49
+y (g (g x y y) $_ x) $p... $... (g y y) | alone: together at 10 $... 39 87 29 77
+y (g (g y) x x) y $... (g y y (g $b x)) | alone: ok 39 63 22 46 | b: ok 78 150 22 46
 y (g x (g y x)) $b | alone: ok 12 12 8 8 | b: ok 25 25 8 8
 y (g x x) x $_ x | alone: ok 13 13 12 12
-y (g x y) (g x $q... ; $p...) | alone: ok 21 45 9 9
-y (g x y) y $q... (g x) x | alone: ok 27 51 20 44
+y (g x y) (g x $q... ; $p...) | alone: ok 22 46 9 9
+y (g x y) y $q... (g x) x | alone: ok 28 52 20 44
 y (g x) x | alone: ok 8 8 7 7
 y (g y $a) x | alone: ok 9 9 8 8 | a: ok 19 19 8 8
 y (g y x y $a) x | alone: ok 11 11 10 10 | a: ok 23 23 10 10
 y (g y) | alone: ok 6 6 4 4
-y (g y) $p... $... $q... x | alone: together at 5 $... 35 107 35 107
+y (g y) $p... $... $q... x | alone: together at 5 $... 36 108 36 108
 y (g y) y $a x y | alone: ok 16 16 14 14 | a: ok 31 31 14 14
-y ; $p... ; y | alone: ok 16 40 12 36
+y ; $p... ; y | alone: ok 17 41 12 36
 y ; (g $_ (g y $a)) | alone: ok 11 11 7 7 | a: ok 23 23 7 7
 y ; (g $a (g $...) $p...) $b x y | alone: ok 32 80 30 78 | a: ok 49 97 34 82 | b: ok 44 92 30 78 | a b: ok 49 97 34 82
 y ; (g x (g y y $q... y) $...) (g y x $q... y) (g (g $a) x $_ x) | alone: ok 70 166 68 164 | a: ok 88 184 68 164
 y ; (g x) (g $b $p... (g $p...)) | alone: ok 38 110 6 6 | b: ok 54 126 6 6
 y ; (g x) y | alone: ok 10 10 8 8
-y ; (g y x $... y) | alone: ok 10 10 7 7
+y ; (g y x $... y) | alone: ok 11 11 7 7
 y ; x $a | alone: ok 7 7 5 5 | a: ok 15 15 5 5
 y ; y | alone: ok 6 6 4 4
 y ; y (g $p...) | alone: ok 17 41 5 5
@@ -1189,15 +1189,15 @@ y ; y x (g y) | alone: ok 12 12 10 10
 y x | alone: ok 4 4 3 3
 y x $_ | alone: ok 6 6 4 4
 y x $_ ; (g $p...) | alone: ok 18 42 5 5
-y x $a $p... x | alone: ok 17 41 17 41 | a: ok 64 208 60 204
+y x $a $p... x | alone: ok 18 42 18 42 | a: ok 65 209 61 205
 y x $a (g $_ x) | alone: ok 11 11 9 9 | a: ok 23 23 9 9
 y x $b x y y | alone: ok 14 14 12 12 | b: ok 27 27 12 12
-y x $q... (g y ; y $_) x y | alone: ok 30 54 15 39
+y x $q... (g y ; y $_) x y | alone: ok 31 55 15 39
 y x (g $...) (g $p... (g $q...) $a (g $b $p... y $...)) y | alone: ok 69 213 67 211 | a: ok 109 301 95 287 | b: ok 113 305 99 291 | a b: ok 113 305 99 291
 y x (g $...) y | alone: ok 18 42 16 40
 y x (g $q... (g x ; $a $q...) ; $...) $a x (g $b (g x) $q...) | alone: ok 99 291 79 223 | a: ok 115 307 79 223 | b: ok 119 311 79 223 | a b: ok 119 311 79 223
-y x (g (g $b x)) $... y x | alone: ok 26 50 22 46 | b: ok 60 132 22 46
-y x (g (g $p... $... $_) x $q... (g $...)) $... x (g y x (g y $q... $...)) | alone: ok 109 349 79 247
+y x (g (g $b x)) $... y x | alone: ok 27 51 22 46 | b: ok 61 133 22 46
+y x (g (g $p... $... $_) x $q... (g $...)) $... x (g y x (g y $q... $...)) | alone: ok 125 413 95 311
 y x (g (g y) $q...) y x x | alone: ok 26 50 25 49
 y x (g x (g $q...) $b x) y | alone: ok 23 47 21 45 | b: ok 38 62 26 50
 y x (g y) x y | alone: ok 13 13 11 11
@@ -1212,7 +1212,7 @@ y y $_ | alone: ok 7 7 4 4
 y y $_ y | alone: ok 10 10 8 8
 y y $a | alone: ok 7 7 4 4 | a: ok 14 14 4 4
 y y $a $_ (g x x) | alone: ok 14 14 12 12 | a: ok 28 28 12 12
-y y $a $q... $b | alone: ok 18 42 13 37 | a: ok 65 209 13 37 | b: ok 107 767 13 37 | a b: ok 107 767 13 37
+y y $a $q... $b | alone: ok 19 43 13 37 | a: ok 66 210 13 37 | b: ok 108 768 13 37 | a b: ok 108 768 13 37
 y y $a ; y y | alone: ok 15 15 12 12 | a: ok 27 27 12 12
 y y $b (g $b y) | alone: ok 14 14 12 12 | b: ok 28 28 12 12
 y y (g $p...) | alone: ok 16 40 4 4

@@ -1699,6 +1699,10 @@ struct Matcher<'p, 't> {
     /// are kept for the whole search, and those with one only for the start they were found at.
     outcomes: RefCell<HashMap<Remembered, Outcome>>,
     bound_outcomes: RefCell<HashMap<Remembered, Outcome>>,
+    /// Where a list's fixed code ends from a pair of places, or that it does not stand there,
+    /// kept as the outcomes are ([`Matcher::fixed`]).
+    fixed_ends: RefCell<HashMap<Remembered, Option<usize>>>,
+    bound_fixed_ends: RefCell<HashMap<Remembered, Option<usize>>>,
     /// Every way a list's rest matches from a pair of places, by what the names it reads hold
     /// and which names' bindings were asked for ([`Matcher::ways`]): kept for every start in one
     /// node's parts, since none depends on where the match started.
@@ -1779,6 +1783,33 @@ struct Remembered {
     bound: Vec<Option<Key>>,
 }
 
+impl Remembered {
+    /// Matching `list` from `at` and `place`, with `bindings` as they stand.
+    fn new(
+        list: &List<'_>,
+        within: Within,
+        place: Place,
+        at: usize,
+        bindings: &Bindings,
+    ) -> Remembered {
+        Remembered {
+            within,
+            place,
+            at,
+            bound: list.uses[at]
+                .iter()
+                .map(|&slot| bindings[slot].as_ref().map(Bound::key))
+                .collect(),
+        }
+    }
+
+    /// Whether it was worked out with a name bound, so that it serves only the start it was
+    /// found at ([`Matcher::start`]).
+    fn reads_a_binding(&self) -> bool {
+        self.bound.iter().any(Option::is_some)
+    }
+}
+
 type Outcome = Option<(usize, Vec<(usize, Bound)>)>;
 
 impl<'p, 't> Matcher<'p, 't> {
@@ -1831,6 +1862,8 @@ impl<'p, 't> Matcher<'p, 't> {
             stands: RefCell::default(),
             outcomes: RefCell::default(),
             bound_outcomes: RefCell::default(),
+            fixed_ends: RefCell::default(),
+            bound_fixed_ends: RefCell::default(),
             ways_seen: RefCell::default(),
             lengths_seen: RefCell::default(),
             joints: RefCell::default(),
@@ -1891,6 +1924,7 @@ impl<'p, 't> Matcher<'p, 't> {
     /// Forgets what depended on the bindings of the last start, before another.
     fn start(&self) {
         self.bound_outcomes.borrow_mut().clear();
+        self.bound_fixed_ends.borrow_mut().clear();
     }
 
     /// Forgets the ways worked out among the last node's parts, before another's: they serve
@@ -2728,18 +2762,10 @@ impl<'p, 't> Matcher<'p, 't> {
         bindings: &mut Bindings,
     ) -> Option<usize> {
         let list = self.list_of(within);
-        let remembered =
-            (self.remember.get() && list.varies != Varies::Never).then(|| Remembered {
-                within,
-                place,
-                at,
-                bound: list.uses[at]
-                    .iter()
-                    .map(|&slot| bindings[slot].as_ref().map(Bound::key))
-                    .collect(),
-            });
+        let remembered = (self.remember.get() && list.varies != Varies::Never)
+            .then(|| Remembered::new(&list, within, place, at, bindings));
         let table = |key: &Remembered| {
-            if key.bound.iter().any(Option::is_some) {
+            if key.reads_a_binding() {
                 &self.bound_outcomes
             } else {
                 &self.outcomes
@@ -2953,7 +2979,6 @@ impl<'p, 't> Matcher<'p, 't> {
             return None;
         }
         // Stopped only where the fixed code after the sequence stands, nearest first.
-        let segment = next..list.segment_end[next];
         let stands = self.stands(within, list, next, place.owner, available);
         let first = stands.partition_point(|&start| start <= place.from);
         for &start in &stands[first..] {
@@ -2965,17 +2990,12 @@ impl<'p, 't> Matcher<'p, 't> {
             }
             // The code may stand here by itself and not with what the names hold so far, which a
             // later place can still give it.
-            let mut probe = bindings.clone();
-            let Some(after_code) = self.fixed(
-                list,
-                segment.clone(),
-                Place {
-                    from: start,
-                    ..place
-                },
-                available,
-                &mut probe,
-            ) else {
+            let stood = Place {
+                from: start,
+                ..place
+            };
+            let Some(after_code) = self.fixed(list, within, next, stood, available, bindings)
+            else {
                 continue;
             };
             if let Some(end) = self.list(within, after(start - 1), available, at + 1, bindings) {
@@ -3080,20 +3100,57 @@ impl<'p, 't> Matcher<'p, 't> {
                 })
     }
 
-    /// Matches the fixed parts `list.wanted[segment]`, which hold no sequence, from
-    /// `place.from`, and says where they end, with `bindings` holding what they bound: `None` if
-    /// no way of binding the names they bind lets all of them match there, with `bindings`
-    /// then holding whatever was bound before they failed.
+    /// Where the fixed code `list.wanted[at..]` up to the next sequence ends where it matches from
+    /// `place.from`: `None` if no way of binding the names it binds lets all of it match there.
+    ///
+    /// Where a node in it can bind a name in more than one way, the answer is remembered, as
+    /// [`Matcher::list`] remembers an outcome and by the same key: every place a sequence before
+    /// it could start asks for it, and so does every way of binding a name that nothing after
+    /// reads, and [`Cost`] counts it as worked out once.
     fn fixed(
         &self,
         list: &List<'p>,
-        segment: Range<usize>,
+        within: Within,
+        at: usize,
         place: Place,
         available: &[Part<'t>],
-        bindings: &mut Bindings,
+        bindings: &Bindings,
     ) -> Option<usize> {
+        let varies = list.exports[at..list.segment_end[at]]
+            .iter()
+            .any(|exports| !exports.is_empty());
+        if !self.remember.get() || !varies {
+            return self.fixed_step(list, within, at, place, available, bindings);
+        }
+        let key = Remembered::new(list, within, place, at, bindings);
+        let table = if key.reads_a_binding() {
+            &self.bound_fixed_ends
+        } else {
+            &self.fixed_ends
+        };
+        if let Some(&known) = table.borrow().get(&key) {
+            return known;
+        }
+        let end = self.fixed_step(list, within, at, place, available, bindings);
+        table.borrow_mut().insert(key, end);
+        end
+    }
+
+    /// Works out what [`Matcher::fixed`] answers.
+    fn fixed_step(
+        &self,
+        list: &List<'p>,
+        within: Within,
+        at: usize,
+        place: Place,
+        available: &[Part<'t>],
+        bindings: &Bindings,
+    ) -> Option<usize> {
+        #[cfg(test)]
+        self.work.set(self.work.get() + 1);
+        let mut bindings = bindings.clone();
         let mut from = place.from;
-        for at in segment.clone() {
+        for at in at..list.segment_end[at] {
             let here = available[..place.limit].get(from).copied()?;
             let matched = match (list.wanted[at], here) {
                 (Part::Token(token), Part::Token(other)) => {
@@ -3109,29 +3166,18 @@ impl<'p, 't> Matcher<'p, 't> {
                         from: from + 1,
                         ..place
                     };
-                    let found = self
-                        .node_ways(child, node, bindings, &list.exports[at])
+                    return self
+                        .node_ways(child, node, &bindings, &list.exports[at])
                         .into_iter()
                         .find_map(|way| {
                             let mut attempt = bindings.clone();
                             for (slot, bound) in way {
                                 attempt[slot] = Some(bound);
                             }
-                            let end = self.fixed(
-                                list,
-                                at + 1..segment.end,
-                                rest,
-                                available,
-                                &mut attempt,
-                            )?;
-                            Some((end, attempt))
+                            self.fixed(list, within, at + 1, rest, available, &attempt)
                         });
-                    return found.map(|(end, attempt)| {
-                        *bindings = attempt;
-                        end
-                    });
                 }
-                (Part::Child(child), Part::Child(node)) => self.node(child, node, bindings),
+                (Part::Child(child), Part::Child(node)) => self.node(child, node, &mut bindings),
                 _ => false,
             };
             if !matched {
@@ -6189,6 +6235,46 @@ mod trees {
                 assert!(!steep(pair), "{text}: {pair:?}");
             }
         }
+    }
+
+    /// Whether fixed code stands after a sequence is worked out once however many places the
+    /// sequence could start: otherwise a sequence before it asks again from every place it could
+    /// stop, for every way a node in that code can bind a name, and the search grows with the
+    /// cube of the code.
+    #[test]
+    fn fixed_code_after_two_sequences_is_tried_once_where_it_stands() {
+        let text = "(D $... $... (g $p... $q... $...) $q... x)";
+        let compiled = super::trees::pattern(text);
+        assert_eq!(compiled.costly(), None);
+        for pair in work_over(&compiled, &growth_targets(text), &[]).chunks(2) {
+            assert!(!steep(pair), "{pair:?}");
+        }
+    }
+
+    /// Fixed code that binds one name after another, each used up before the next, is not tried
+    /// again for every combination of what they could hold: otherwise each name more multiplies
+    /// the search by the length of the code.
+    #[test]
+    fn names_used_up_in_fixed_code_do_not_multiply_its_ways() {
+        let names = ["a", "b", "c", "d"];
+        let pairs: Vec<String> = names
+            .iter()
+            .map(|name| format!("(g $... ${name} $...) (g ${name})"))
+            .collect();
+        // What `$e` holds is found again only after them all, and here never is.
+        let text = format!("(D $e $... {} $e $... x)", pairs.join(" "));
+        let compiled = super::trees::pattern(&text);
+        assert_eq!(compiled.costly(), None);
+        let targets = [4, 16].map(|length| {
+            let pair = format!("(g {}) (g x)", vec!["x"; length].join(" "));
+            build(&format!(
+                "(D y x {} x x x)",
+                vec![pair; names.len()].join(" ")
+            ))
+            .0
+        });
+        let work = work_over(&compiled, &targets, &[]);
+        assert!(!steep(&work), "{work:?}");
     }
 
     /// The matcher's work searching each of `built` for `compiled`, testing `tested`, with every
