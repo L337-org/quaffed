@@ -32,7 +32,7 @@ quaffed-encoding = { path = "../encoding" }
 proptest = "=1.12.0"
 # The instruction-count benchmarks.  The runner, `gungraun-runner`, must be the same version, so
 # tools.toml takes its version from this one's in Cargo.lock.
-gungraun = "=0.20.1"
+gungraun = "=0.20.2"
 
 # Counted under Valgrind by gungraun's runner, which brings its own harness.
 [[bench]]
